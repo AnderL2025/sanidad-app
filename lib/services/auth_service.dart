@@ -10,7 +10,7 @@ class AuthException implements Exception {
   String toString() => message;
 }
 
-/// Login y sesión contra backend-login-master (puerto 3001).
+/// Login y sesión contra backend-login de Andrés (puerto 3001, POST /auth/login con correo y password).
 /// Separado de ApiClient porque vive en otro backend/puerto.
 class AuthService {
   AuthService._();
@@ -23,12 +23,12 @@ class AuthService {
   static const _kRefreshToken = 'refresh_token';
   static const _kUsuario = 'usuario_sesion';
 
-  Future<UsuarioSesion> login(String cedula, String password) async {
+  Future<UsuarioSesion> login(String correo, String password) async {
     final res = await http.post(
       Uri.parse('$_authBaseUrl/auth/login'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
-        'ruc': cedula, // el backend de login acepta cédula (10) o RUC (13) bajo esta clave
+        'correo': correo,
         'password': password,
         'cliente': 'movil',
         'dispositivo': 'App Sanidad Flutter',

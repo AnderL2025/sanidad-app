@@ -27,13 +27,17 @@ class UsuarioSesion {
   bool get puedeRegistrarTratamiento => esAdministrador || esDocente;
 
   factory UsuarioSesion.fromJson(Map<String, dynamic> json) {
+    // backend-login devuelve carrera como objeto {id,codigo,nombre} o null;
+    // localmente la guardamos como texto (código).
+    final c = json['carrera'];
+    final carrera = c is Map ? (c['codigo'] ?? c['nombre'])?.toString() : c?.toString();
     return UsuarioSesion(
-      id: json['id'] as int,
+      id: (json['id'] as num).toInt(),
       cedula: json['cedula']?.toString() ?? '',
       nombres: json['nombres']?.toString() ?? '',
       apellidos: json['apellidos']?.toString() ?? '',
       rol: json['rol']?.toString() ?? 'ESTUDIANTE',
-      carrera: json['carrera']?.toString(),
+      carrera: carrera,
     );
   }
 
