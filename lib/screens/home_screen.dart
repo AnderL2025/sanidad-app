@@ -1,3 +1,4 @@
+import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'seleccionar_lote_screen.dart';
 import 'catalogo_fitosanitario_screen.dart';
@@ -29,7 +30,7 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.only(right: 16),
             child: CircleAvatar(
               backgroundColor: Colors.white,
-              child: const Text('?', style: TextStyle(color: Color(0xFF1B4332), fontWeight: FontWeight.bold)),
+              child: const Text('?', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold)),
             ),
           ),
         ],
@@ -39,9 +40,9 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           Row(
             children: [
-              _chip(Icons.circle, 'Granja ULEAM · El Carmen', const Color(0xFFEFF6F1), const Color(0xFF1B4332)),
+              _chip(Icons.circle, 'Granja ULEAM · El Carmen', AppColors.primarySoft, AppColors.primary),
               const SizedBox(width: 8),
-              _chip(Icons.sync, 'Actualizar', const Color(0xFFEFF3FB), const Color(0xFF1D4ED8)),
+              _chip(Icons.sync, 'Actualizar', AppColors.tertiarySoft, AppColors.tertiary),
             ],
           ),
           const SizedBox(height: 20),
@@ -51,7 +52,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Text(
             'GESTIÓN FITOSANITARIA',
             style: TextStyle(
-              color: const Color(0xFF1B4332),
+              color: AppColors.primary,
               fontSize: 12,
               fontWeight: FontWeight.w700,
               letterSpacing: 1.2,
@@ -62,7 +63,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 4),
           Text(
             'Annona muricata (Guanábana) · Granja experimental El Carmen',
-            style: TextStyle(color: Colors.grey.shade600),
+            style: TextStyle(color: AppColors.textMuted),
           ),
           const SizedBox(height: 20),
 
@@ -197,7 +198,7 @@ class _HomeScreenState extends State<HomeScreen> {
         onTap: abrirCatalogo,
         child: Container(
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(color: const Color(0xFF1B4332), borderRadius: BorderRadius.circular(16)),
+          decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(16)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -280,7 +281,7 @@ class _HomeScreenState extends State<HomeScreen> {
     required VoidCallback onTap,
   }) {
     return Material(
-      color: const Color(0xFF1B4332),
+      color: AppColors.primary,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -326,18 +327,18 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE5E7EB)),
+            border: Border.all(color: AppColors.border),
           ),
           child: Row(
             children: [
-              Icon(icon, color: const Color(0xFF1B4332)),
+              Icon(icon, color: AppColors.primary),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text(subtitulo, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                    Text(subtitulo, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                   ],
                 ),
               ),
@@ -352,13 +353,13 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _infoBanner(String texto) {
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: const Color(0xFFEFF6F1), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(12)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.info_outline, color: Color(0xFF1B4332), size: 18),
+          const Icon(Icons.info_outline, color: AppColors.primary, size: 18),
           const SizedBox(width: 10),
-          Expanded(child: Text(texto, style: const TextStyle(fontSize: 12, color: Color(0xFF1B4332)))),
+          Expanded(child: Text(texto, style: const TextStyle(fontSize: 12, color: AppColors.primary))),
         ],
       ),
     );

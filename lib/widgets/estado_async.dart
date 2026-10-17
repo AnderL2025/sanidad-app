@@ -1,3 +1,4 @@
+import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 
 /// Envuelve el patrón repetido de cargando / error / vacío / contenido,
@@ -36,7 +37,7 @@ class EstadoAsync<T> extends StatelessWidget {
               Text(
                 snapshot.error.toString(),
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xFFB91C1C)),
+                style: const TextStyle(color: AppColors.danger),
               ),
             ],
           ),
@@ -48,7 +49,7 @@ class EstadoAsync<T> extends StatelessWidget {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
-          child: Text(mensajeVacio, style: TextStyle(color: Colors.grey.shade600)),
+          child: Text(mensajeVacio, style: TextStyle(color: AppColors.textMuted)),
         ),
       );
     }

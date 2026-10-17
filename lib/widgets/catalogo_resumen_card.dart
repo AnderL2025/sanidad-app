@@ -1,3 +1,4 @@
+import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import '../screens/catalogo_fitosanitario_screen.dart';
 import '../services/catalogo_service.dart';
@@ -56,7 +57,7 @@ class _CatalogoResumenCardState extends State<CatalogoResumenCard> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(22),
             gradient: const LinearGradient(
-              colors: [Color(0xFF1B4332), Color(0xFF2D6A4F)],
+              colors: [AppColors.primary, AppColors.primaryLight],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),

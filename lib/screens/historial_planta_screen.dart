@@ -1,3 +1,4 @@
+import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import '../services/sanidad_service.dart';
 import '../widgets/estado_async.dart';
@@ -43,7 +44,7 @@ class _HistorialPlantaScreenState extends State<HistorialPlantaScreen> {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFE5E7EB)),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -53,7 +54,7 @@ class _HistorialPlantaScreenState extends State<HistorialPlantaScreen> {
                       children: [
                         Text(r.enfermedad ?? 'No identificada',
                             style: const TextStyle(fontWeight: FontWeight.w700)),
-                        Text(r.fechaDeteccion ?? '', style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+                        Text(r.fechaDeteccion ?? '', style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
                       ],
                     ),
                     if (r.observacion != null) ...[

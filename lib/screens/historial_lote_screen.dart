@@ -1,3 +1,4 @@
+import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import '../models/lote.dart';
 import '../models/afectacion_enfermedad.dart';
@@ -85,7 +86,7 @@ class _TarjetaRegistro extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE5E7EB)),
+            border: Border.all(color: AppColors.border),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -93,10 +94,10 @@ class _TarjetaRegistro extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF2F2),
+                  color: AppColors.dangerSoft,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(Icons.coronavirus_outlined, color: Color(0xFFB91C1C)),
+                child: const Icon(Icons.coronavirus_outlined, color: AppColors.danger),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -114,14 +115,14 @@ class _TarjetaRegistro extends StatelessWidget {
                         ),
                         Text(
                           registro.fechaDeteccion ?? '',
-                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                          style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                         ),
                       ],
                     ),
                     if (registro.codigoPlanta != null) ...[
                       const SizedBox(height: 2),
                       Text('Planta ${registro.codigoPlanta}',
-                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                          style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                     ],
                     if (registro.observacion != null) ...[
                       const SizedBox(height: 6),

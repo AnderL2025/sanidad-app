@@ -1,3 +1,4 @@
+import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import '../services/catalogo_service.dart';
 import 'catalogo_items_screen.dart';
@@ -92,14 +93,14 @@ class _CatalogoFitosanitarioScreenState extends State<CatalogoFitosanitarioScree
           children: [
             Text(
               'Explora la base de conocimientos validada para el cultivo de guanábana en la granja experimental El Carmen.',
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 12.5),
+              style: TextStyle(color: AppColors.textMuted, fontSize: 12.5),
             ),
             const SizedBox(height: 16),
             _tarjeta(
               tipo: TipoCatalogo.enfermedad,
               descripcion: 'Fungosas y radiculares detectadas en la granja',
-              c1: const Color(0xFF1B4332),
-              c2: const Color(0xFF2D6A4F),
+              c1: AppColors.primary,
+              c2: AppColors.primaryLight,
               valor: (c) => c.enfermedades,
               snap: snap,
             ),
@@ -107,8 +108,8 @@ class _CatalogoFitosanitarioScreenState extends State<CatalogoFitosanitarioScree
             _tarjeta(
               tipo: TipoCatalogo.plaga,
               descripcion: 'Insectos y daños registrados por lote',
-              c1: const Color(0xFFB45309),
-              c2: const Color(0xFFD97706),
+              c1: AppColors.tertiary,
+              c2: AppColors.tertiaryLight,
               valor: (c) => c.plagas,
               snap: snap,
             ),
@@ -116,8 +117,8 @@ class _CatalogoFitosanitarioScreenState extends State<CatalogoFitosanitarioScree
             _tarjeta(
               tipo: TipoCatalogo.tratamiento,
               descripcion: 'Productos, dosis y protocolos de manejo',
-              c1: const Color(0xFF1D4ED8),
-              c2: const Color(0xFF3B82F6),
+              c1: AppColors.secondaryDark,
+              c2: AppColors.secondaryMid,
               valor: (c) => c.tratamientos,
               snap: snap,
             ),

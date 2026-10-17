@@ -1,28 +1,59 @@
 import 'package:flutter/material.dart';
 
-/// Paleta basada en el mockup de AgroGestión, para el módulo Sanidad.
+/// Paleta GuanáSmart (tablero de diseño del proyecto) para el módulo Sanidad.
+/// Primary, Secondary, Tertiary y Neutral son los hex del tablero; el resto
+/// son derivados (tintes suaves, bordes, estados).
 class AppColors {
-  static const primary = Color(0xFF1B4332);
-  static const background = Color(0xFFF6F7F5);
+  AppColors._();
+
+  // --- Del tablero ---
+  static const primary = Color(0xFF1B4332); // verde oscuro
+  static const secondary = Color(0xFF74C365); // verde claro
+  static const tertiary = Color(0xFF5A302F); // marrón
+  static const background = Color(0xFFF8F9FA); // neutral
+
+  // --- Derivados ---
+  static const primaryLight = Color(0xFF2D6A4F);
+  static const primarySoft = Color(0xFFEFF6F1);
+  static const secondaryMid = Color(0xFF58AD4B);
+  static const secondaryDark = Color(0xFF3E8E3A);
+  static const tertiaryLight = Color(0xFF7B4B49);
+  static const tertiarySoft = Color(0xFFF4EBEA);
+  static const surfaceTonal = Color(0xFFECEEEF);
+  static const border = Color(0xFFE5E7EB);
   static const textMuted = Color(0xFF6B7280);
   static const danger = Color(0xFFB91C1C);
+  static const dangerSoft = Color(0xFFFEF2F2);
 }
 
 ThemeData buildAppTheme() {
+  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
   return ThemeData(
     useMaterial3: true,
+    fontFamily: 'Inter',
     scaffoldBackgroundColor: AppColors.background,
     colorScheme: ColorScheme.fromSeed(
       seedColor: AppColors.primary,
       primary: AppColors.primary,
+      secondary: AppColors.secondary,
+      tertiary: AppColors.tertiary,
+      error: AppColors.danger,
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         minimumSize: const Size.fromHeight(52),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: shape,
         textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.primary,
+        side: const BorderSide(color: AppColors.primary),
+        shape: shape,
+        textStyle: const TextStyle(fontWeight: FontWeight.w600),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
@@ -46,6 +77,15 @@ ThemeData buildAppTheme() {
       backgroundColor: AppColors.primary,
       foregroundColor: Colors.white,
       elevation: 0,
+    ),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(
+      color: AppColors.primary,
+      linearTrackColor: AppColors.surfaceTonal,
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: AppColors.surfaceTonal,
+      selectedColor: AppColors.secondary,
+      shape: shape,
     ),
   );
 }

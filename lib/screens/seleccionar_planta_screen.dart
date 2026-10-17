@@ -1,3 +1,4 @@
+import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
@@ -34,15 +35,15 @@ class _SeleccionarPlantaScreenState extends State<SeleccionarPlantaScreen> {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(14),
-            color: const Color(0xFFEFF6F1),
+            color: AppColors.primarySoft,
             child: Row(
               children: [
-                const Icon(Icons.info_outline, size: 16, color: Color(0xFF1B4332)),
+                const Icon(Icons.info_outline, size: 16, color: AppColors.primary),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Paso 2 de 3 · Selecciona la planta afectada dentro de ${widget.lote.codigoLote}',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF1B4332)),
+                    style: const TextStyle(fontSize: 12, color: AppColors.primary),
                   ),
                 ),
               ],
@@ -90,13 +91,13 @@ class _TarjetaPlanta extends StatelessWidget {
   Color _colorEstado() {
     switch (planta.estadoPlanta) {
       case 'ENFERMA':
-        return const Color(0xFFB91C1C);
+        return AppColors.danger;
       case 'EN_PRODUCCION':
-        return const Color(0xFF1D4ED8);
+        return AppColors.secondaryDark;
       case 'INACTIVA':
         return Colors.grey;
       default:
-        return const Color(0xFF2D6A4F);
+        return AppColors.primaryLight;
     }
   }
 
@@ -112,7 +113,7 @@ class _TarjetaPlanta extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE5E7EB)),
+            border: Border.all(color: AppColors.border),
           ),
           child: Row(
             children: [
@@ -132,7 +133,7 @@ class _TarjetaPlanta extends StatelessWidget {
                     Text(planta.codigoPlanta, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                     if (planta.fechaSiembra != null)
                       Text('Sembrada: ${planta.fechaSiembra}',
-                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                          style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                   ],
                 ),
               ),

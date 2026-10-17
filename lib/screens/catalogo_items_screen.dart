@@ -1,3 +1,4 @@
+import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
 import '../services/catalogo_service.dart';
@@ -27,9 +28,9 @@ extension TipoCatalogoX on TipoCatalogo {
         TipoCatalogo.tratamiento => Icons.medication_outlined,
       };
   Color get color => switch (this) {
-        TipoCatalogo.enfermedad => const Color(0xFF2D6A4F),
-        TipoCatalogo.plaga => const Color(0xFFB7791F),
-        TipoCatalogo.tratamiento => const Color(0xFF2B6CB0),
+        TipoCatalogo.enfermedad => AppColors.primaryLight,
+        TipoCatalogo.plaga => AppColors.tertiary,
+        TipoCatalogo.tratamiento => AppColors.secondaryDark,
       };
 }
 
@@ -239,7 +240,7 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(etiqueta, style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
+        Text(etiqueta, style: TextStyle(fontSize: 12, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
         Text(valor),
       ]),
     );

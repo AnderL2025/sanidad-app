@@ -1,3 +1,4 @@
+import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'home_screen.dart';
 import '../services/auth_service.dart';
@@ -94,7 +95,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(width: 28, height: 1.2, color: const Color(0xFF1B4332)),
+                        Container(width: 28, height: 1.2, color: AppColors.primary),
                         const SizedBox(width: 10),
                         const Text(
                           'PLATAFORMA INTEGRAL DE GESTIÓN AGRÍCOLA',
@@ -102,11 +103,11 @@ class _LoginScreenState extends State<LoginScreen> {
                             fontSize: 10.5,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.8,
-                            color: Color(0xFF1B4332),
+                            color: AppColors.primary,
                           ),
                         ),
                         const SizedBox(width: 10),
-                        Container(width: 28, height: 1.2, color: const Color(0xFF1B4332)),
+                        Container(width: 28, height: 1.2, color: AppColors.primary),
                       ],
                     ),
                   ),
@@ -161,7 +162,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 16),
                     Semantics(
                       liveRegion: true,
-                      child: Text(_errorMessage!, style: const TextStyle(color: Color(0xFFB91C1C))),
+                      child: Text(_errorMessage!, style: const TextStyle(color: AppColors.danger)),
                     ),
                   ],
 
@@ -188,7 +189,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   const Divider(),
                   const SizedBox(height: 12),
                   Text('Granja Experimental El Carmen · ULEAM',
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                      style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                   Text('En desarrollo',
                       style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
                 ],

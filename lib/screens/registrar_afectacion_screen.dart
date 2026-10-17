@@ -1,3 +1,4 @@
+import '../theme/app_theme.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -106,7 +107,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
       barrierDismissible: false,
       builder: (_) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        icon: const Icon(Icons.check_circle, color: Color(0xFF2D6A4F), size: 48),
+        icon: const Icon(Icons.check_circle, color: AppColors.primaryLight, size: 48),
         title: const Text('Afectación registrada', textAlign: TextAlign.center),
         content: Text(
           '${_enfermedadSeleccionada!.nombreComun} registrada para la planta '
@@ -171,7 +172,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
                 const SizedBox(height: 6),
                 Text(
                   _enfermedadSeleccionada!.nombreCientifico,
-                  style: TextStyle(fontStyle: FontStyle.italic, fontSize: 12, color: Colors.grey.shade600),
+                  style: TextStyle(fontStyle: FontStyle.italic, fontSize: 12, color: AppColors.textMuted),
                 ),
               ],
 
@@ -212,12 +213,12 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFEF2F2),
+                    color: AppColors.dangerSoft,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Semantics(
                     liveRegion: true,
-                    child: Text(_errorEnvio!, style: const TextStyle(color: Color(0xFFB91C1C))),
+                    child: Text(_errorEnvio!, style: const TextStyle(color: AppColors.danger)),
                   ),
                 ),
               ],
@@ -248,18 +249,18 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFEFF6F1),
+        color: AppColors.primarySoft,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
-          const Icon(Icons.check_circle, size: 16, color: Color(0xFF1B4332)),
+          const Icon(Icons.check_circle, size: 16, color: AppColors.primary),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               'Paso 3 de 3 · ${widget.lote.nombreLote} (${widget.lote.codigoLote}) · '
               'Planta ${widget.planta.codigoPlanta}',
-              style: const TextStyle(fontSize: 12, color: Color(0xFF1B4332), fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: 12, color: AppColors.primary, fontWeight: FontWeight.w600),
             ),
           ),
         ],
