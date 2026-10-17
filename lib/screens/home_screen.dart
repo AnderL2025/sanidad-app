@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'seleccionar_lote_screen.dart';
 import 'catalogo_fitosanitario_screen.dart';
 import '../widgets/catalogo_resumen_card.dart';
+import '../services/sanidad_service.dart';
+import 'pendientes_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -13,6 +15,44 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _selectedTab = 0;
+  final _sanidad = SanidadService();
+  int _pendientes = 0;
+  bool _sincronizando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sincronizar(silencioso: true); // al abrir: intenta enviar lo guardado sin conexión
+  }
+
+  Future<void> _sincronizar({bool silencioso = false}) async {
+    if (_sincronizando) return;
+    setState(() => _sincronizando = true);
+    ResumenSync? r;
+    try {
+      r = await _sanidad.sincronizarPendientes();
+    } catch (_) {}
+    final n = await _sanidad.contarPendientes();
+    if (!mounted) return;
+    setState(() {
+      _pendientes = n;
+      _sincronizando = false;
+    });
+    if (!silencioso && r != null) {
+      final msg = r.sinConexion
+          ? 'Sin conexión con el servidor. Pendientes: $n.'
+          : r.enviados > 0
+              ? 'Se enviaron ${r.enviados} registros.'
+              : 'Todo está sincronizado.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
+  Future<void> _abrirPendientes() async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const PendientesScreen()));
+    final n = await _sanidad.contarPendientes();
+    if (mounted) setState(() => _pendientes = n);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -42,9 +82,37 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               _chip(Icons.circle, 'Granja ULEAM · El Carmen', AppColors.primarySoft, AppColors.primary),
               const SizedBox(width: 8),
-              _chip(Icons.sync, 'Actualizar', AppColors.tertiarySoft, AppColors.tertiary),
+              _chip(Icons.sync, _sincronizando ? 'Sincronizando...' : 'Actualizar', AppColors.tertiarySoft, AppColors.tertiary,
+                  onTap: () => _sincronizar()),
             ],
           ),
+          if (_pendientes > 0) ...[
+            const SizedBox(height: 12),
+            Material(
+              color: AppColors.tertiarySoft,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: _abrirPendientes,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.cloud_off, color: AppColors.tertiary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '$_pendientes registro(s) pendientes de envío. Toca para revisarlos.',
+                          style: const TextStyle(color: AppColors.tertiary, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right, color: AppColors.tertiary),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
 
           // Encabezado general de la pantalla (ya no es un saludo personal,
@@ -157,9 +225,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Widget _chip(IconData icon, String label, Color bg, Color fg) {
+  Widget _chip(IconData icon, String label, Color bg, Color fg, {VoidCallback? onTap}) {
     return Expanded(
-      child: Container(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
         child: Row(
@@ -173,6 +244,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   overflow: TextOverflow.ellipsis),
             ),
           ],
+        ),
         ),
       ),
     );

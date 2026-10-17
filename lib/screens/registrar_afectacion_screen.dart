@@ -78,15 +78,18 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
     });
 
     try {
-      await _service.registrarAfectacion(
+      final resultado = await _service.registrarAfectacion(
         loteId: widget.lote.id,
         plantaId: widget.planta.id,
         enfermedadId: _enfermedadSeleccionada!.id,
         fechaDeteccion: _fechaFormateada,
         observacion: _observacionCtrl.text.trim(),
+        enfermedadNombre: _enfermedadSeleccionada!.nombreComun,
+        codigoLote: widget.lote.codigoLote,
+        codigoPlanta: widget.planta.codigoPlanta,
       );
       if (!mounted) return;
-      _mostrarExito();
+      _mostrarExito(guardadoLocal: resultado == ResultadoRegistro.guardadoLocal);
     } on ApiException catch (e) {
       // El servidor respondió con un error: se muestra su mensaje real.
       if (mounted) setState(() => _errorEnvio = e.message);
@@ -101,17 +104,29 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
     }
   }
 
-  void _mostrarExito() {
+  void _mostrarExito({bool guardadoLocal = false}) {
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        icon: const Icon(Icons.check_circle, color: AppColors.primaryLight, size: 48),
-        title: const Text('Afectación registrada', textAlign: TextAlign.center),
+        icon: Icon(
+          guardadoLocal ? Icons.cloud_off : Icons.check_circle,
+          color: guardadoLocal ? AppColors.tertiary : AppColors.primaryLight,
+          size: 48,
+        ),
+        title: Text(
+          guardadoLocal ? 'Guardado en el dispositivo' : 'Afectación registrada',
+          textAlign: TextAlign.center,
+        ),
         content: Text(
-          '${_enfermedadSeleccionada!.nombreComun} registrada para la planta '
-          '${widget.planta.codigoPlanta} en el lote ${widget.lote.codigoLote}.',
+          guardadoLocal
+              ? 'No hay conexión con el servidor. El registro de '
+                  '${_enfermedadSeleccionada!.nombreComun} (planta ${widget.planta.codigoPlanta}, '
+                  'lote ${widget.lote.codigoLote}) quedó pendiente y se enviará automáticamente '
+                  'cuando vuelva la conexión.'
+              : '${_enfermedadSeleccionada!.nombreComun} registrada para la planta '
+                  '${widget.planta.codigoPlanta} en el lote ${widget.lote.codigoLote}.',
           textAlign: TextAlign.center,
         ),
         actions: [

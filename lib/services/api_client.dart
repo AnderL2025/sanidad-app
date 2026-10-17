@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:http/http.dart' as http;
+import 'almacenamiento_local.dart';
 import 'auth_service.dart';
 
 /// 10.0.2.2 apunta al localhost de tu PC desde el emulador Android.
@@ -15,17 +18,39 @@ class ApiClient {
     };
   }
 
+  static const Duration _timeout = Duration(seconds: 15);
+
+  /// true si el error significa "no hay conexión con el servidor".
+  static bool esErrorDeRed(Object e) =>
+      e is SocketException || e is http.ClientException || e is TimeoutException;
+
+  /// GET con caché local: si va bien, guarda la respuesta; si no hay red,
+  /// devuelve la última respuesta guardada (si existe).
   Future<dynamic> get(String path) async {
-    final res = await http.get(Uri.parse('$baseUrl$path'), headers: await _headers());
-    return _handle(res);
+    try {
+      final res = await http
+          .get(Uri.parse('$baseUrl$path'), headers: await _headers())
+          .timeout(_timeout);
+      final decoded = _handle(res);
+      await AlmacenamientoLocal.instance.guardarCache(path, res.body);
+      return decoded;
+    } catch (e) {
+      if (esErrorDeRed(e)) {
+        final guardado = await AlmacenamientoLocal.instance.leerCache(path);
+        if (guardado != null && guardado.isNotEmpty) return jsonDecode(guardado);
+      }
+      rethrow;
+    }
   }
 
   Future<dynamic> post(String path, Map<String, dynamic> body) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl$path'),
-      headers: await _headers(conContentType: true),
-      body: jsonEncode(body),
-    );
+    final res = await http
+        .post(
+          Uri.parse('$baseUrl$path'),
+          headers: await _headers(conContentType: true),
+          body: jsonEncode(body),
+        )
+        .timeout(_timeout);
     return _handle(res);
   }
 

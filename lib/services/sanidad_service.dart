@@ -2,8 +2,22 @@ import '../models/lote.dart';
 import '../models/planta.dart';
 import '../models/enfermedad.dart';
 import '../models/afectacion_enfermedad.dart';
+import '../models/registro_pendiente.dart';
+import 'almacenamiento_local.dart';
 import 'api_client.dart';
 import 'auth_service.dart';
+
+/// Resultado de intentar registrar una afectación.
+enum ResultadoRegistro { enviado, guardadoLocal }
+
+/// Resumen de una sincronización de pendientes.
+class ResumenSync {
+  const ResumenSync({this.enviados = 0, this.rechazados = 0, this.pendientes = 0, this.sinConexion = false});
+  final int enviados; // llegaron al servidor
+  final int rechazados; // el servidor los rechazó (quedan en la lista con su motivo)
+  final int pendientes; // siguen en el dispositivo (incluye rechazados)
+  final bool sinConexion; // se detuvo por falta de red
+}
 
 class SanidadService {
   final ApiClient _client = ApiClient();
@@ -21,32 +35,131 @@ class SanidadService {
   }
 
   Future<List<Enfermedad>> obtenerCatalogoEnfermedades() async {
-    final data = await _client.get('/enfermedades') as List<dynamic>;
-    return data.map((e) => Enfermedad.fromJson(e)).toList();
+    // Fuente única: la tabla del catálogo (la misma contra la que el backend valida).
+    // Solo trae las ACTIVAS. El "id" que usa el registro es el código de la ficha.
+    final data = await _client.get('/catalogo/enfermedades') as List<dynamic>;
+    return data.map((e) {
+      final m = e as Map<String, dynamic>;
+      return Enfermedad(
+        id: m['codigo'].toString(),
+        nombreComun: m['nombreComun']?.toString() ?? '',
+        nombreCientifico: m['nombreCientifico']?.toString() ?? '',
+        nivelImportancia: m['nivelImportancia']?.toString() ?? '',
+      );
+    }).toList();
   }
 
-  /// Registra la afectación. Si el servidor responde 2xx, el registro quedó guardado.
-  /// No se interpreta el cuerpo de la respuesta: la pantalla no lo necesita.
-  Future<void> registrarAfectacion({
+  static bool _sincronizando = false;
+
+  /// Registra la afectación. Si hay conexión se envía al servidor; si no la hay
+  /// (sin red / tiempo agotado) se guarda en el dispositivo y se reenvía después.
+  /// Los errores de validación del servidor (4xx) NO se guardan: se muestran.
+  Future<ResultadoRegistro> registrarAfectacion({
     required int loteId,
     required int plantaId,
     required String enfermedadId,
     required String fechaDeteccion,
     required String observacion,
+    required String enfermedadNombre,
+    required String codigoLote,
+    required String codigoPlanta,
   }) async {
     final usuario = await AuthService.instance.obtenerUsuarioActual();
     if (usuario == null) {
       throw Exception('No hay una sesión activa. Vuelve a iniciar sesión.');
     }
 
+    try {
+      await _enviar(usuario.id, loteId, plantaId, enfermedadId, fechaDeteccion, observacion);
+      return ResultadoRegistro.enviado;
+    } catch (e) {
+      if (!ApiClient.esErrorDeRed(e)) rethrow;
+      final ahora = DateTime.now();
+      await AlmacenamientoLocal.instance.agregarPendiente(RegistroPendiente(
+        localId: '${ahora.microsecondsSinceEpoch}-$plantaId',
+        usuarioId: usuario.id,
+        loteId: loteId,
+        plantaId: plantaId,
+        enfermedadId: enfermedadId,
+        enfermedadNombre: enfermedadNombre,
+        codigoLote: codigoLote,
+        codigoPlanta: codigoPlanta,
+        fechaDeteccion: fechaDeteccion,
+        observacion: observacion,
+        creadoEn: ahora.toIso8601String(),
+      ));
+      return ResultadoRegistro.guardadoLocal;
+    }
+  }
+
+  Future<void> _enviar(int usuarioId, int loteId, int plantaId, String enfermedadId,
+      String fechaDeteccion, String observacion) async {
     await _client.post('/afectaciones/enfermedades', {
       'loteId': loteId,
       'plantaId': plantaId,
       'enfermedadId': enfermedadId,
       'fechaDeteccion': fechaDeteccion,
       'observacion': observacion,
-      'usuarioId': usuario.id,
+      'usuarioId': usuarioId,
     });
+  }
+
+  Future<int> contarPendientes() async {
+    final u = await AuthService.instance.obtenerUsuarioActual();
+    if (u == null) return 0;
+    return AlmacenamientoLocal.instance.contarPendientes(u.id);
+  }
+
+  Future<List<RegistroPendiente>> obtenerPendientes() async {
+    final u = await AuthService.instance.obtenerUsuarioActual();
+    if (u == null) return [];
+    return AlmacenamientoLocal.instance.pendientesDe(u.id);
+  }
+
+  Future<void> descartarPendiente(String localId) =>
+      AlmacenamientoLocal.instance.eliminarPendiente(localId);
+
+  /// Reenvía los pendientes del usuario. El servidor no duplica un registro
+  /// que ya recibió (misma planta, enfermedad, fecha y usuario), así que
+  /// reintentar es seguro. Se detiene si vuelve a faltar la red.
+  Future<ResumenSync> sincronizarPendientes() async {
+    if (_sincronizando) return const ResumenSync();
+    _sincronizando = true;
+    try {
+      final lista = await obtenerPendientes();
+      var enviados = 0;
+      var rechazados = 0;
+      var sinConexion = false;
+      for (final r in lista) {
+        try {
+          await _enviar(r.usuarioId, r.loteId, r.plantaId, r.enfermedadId, r.fechaDeteccion, r.observacion);
+          await AlmacenamientoLocal.instance.eliminarPendiente(r.localId);
+          enviados++;
+        } on ApiException catch (e) {
+          if (e.statusCode == 401) {
+            sinConexion = true; // sesión vencida: se reintenta tras iniciar sesión
+            break;
+          }
+          if (e.statusCode != null && e.statusCode! >= 500) {
+            sinConexion = true; // servidor caído: reintentar más tarde
+            break;
+          }
+          await AlmacenamientoLocal.instance.actualizarPendiente(r.conError(e.message));
+          rechazados++;
+        } catch (e) {
+          if (ApiClient.esErrorDeRed(e)) {
+            sinConexion = true;
+            break;
+          }
+          await AlmacenamientoLocal.instance.actualizarPendiente(r.conError(e.toString()));
+          rechazados++;
+        }
+      }
+      final quedan = await contarPendientes();
+      return ResumenSync(enviados: enviados, rechazados: rechazados, pendientes: quedan, sinConexion: sinConexion);
+    } finally {
+      _sincronizando = false;
+    }
   }
 
   Future<List<AfectacionEnfermedad>> obtenerEnfermedadesPorPlanta(int plantaId) async {

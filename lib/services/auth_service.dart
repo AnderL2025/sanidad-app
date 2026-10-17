@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import '../models/usuario_sesion.dart';
+import 'almacenamiento_local.dart';
 
 class AuthException implements Exception {
   AuthException(this.message);
@@ -63,6 +64,7 @@ class AuthService {
     await _storage.delete(key: _kAccessToken);
     await _storage.delete(key: _kRefreshToken);
     await _storage.delete(key: _kUsuario);
+    await AlmacenamientoLocal.instance.limpiarCache(); // la cola de pendientes se conserva
   }
 
   Future<String?> obtenerToken() => _storage.read(key: _kAccessToken);
