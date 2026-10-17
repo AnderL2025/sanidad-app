@@ -1,0 +1,366 @@
+import 'package:flutter/material.dart';
+import 'seleccionar_lote_screen.dart';
+import 'catalogo_fitosanitario_screen.dart';
+import '../widgets/catalogo_resumen_card.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int _selectedTab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: const [
+            Text('ULEAM EL CARMEN', style: TextStyle(fontSize: 12)),
+            Text('Sanidad', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          ],
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: CircleAvatar(
+              backgroundColor: Colors.white,
+              child: const Text('?', style: TextStyle(color: Color(0xFF1B4332), fontWeight: FontWeight.bold)),
+            ),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Row(
+            children: [
+              _chip(Icons.circle, 'Granja ULEAM · El Carmen', const Color(0xFFEFF6F1), const Color(0xFF1B4332)),
+              const SizedBox(width: 8),
+              _chip(Icons.sync, 'Actualizar', const Color(0xFFEFF3FB), const Color(0xFF1D4ED8)),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // Encabezado general de la pantalla (ya no es un saludo personal,
+          // es el título del módulo, visible para cualquier rol).
+          Text(
+            'GESTIÓN FITOSANITARIA',
+            style: TextStyle(
+              color: const Color(0xFF1B4332),
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.2,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text('Sanidad vegetal', style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 4),
+          Text(
+            'Annona muricata (Guanábana) · Granja experimental El Carmen',
+            style: TextStyle(color: Colors.grey.shade600),
+          ),
+          const SizedBox(height: 20),
+
+            const CatalogoResumenCard(),
+
+          const SizedBox(height: 24),
+          Text('Acciones de Campo', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 12),
+          _accionPrimaria(
+            icon: Icons.add_circle_outline,
+            titulo: 'Registrar afectación',
+            subtitulo: 'Nuevo reporte de enfermedad por lote y planta',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const SeleccionarLoteScreen(modo: ModoSeleccionLote.registrar),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          _accionSecundaria(
+            icon: Icons.history,
+            titulo: 'Historial de registros',
+            subtitulo: 'Consultas cronológicas por lote y planta',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const SeleccionarLoteScreen(modo: ModoSeleccionLote.historial),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+          _infoBanner(
+            'Sprint 1: Recolección de informacion y validacion de la base de conocimientos, registro de enfermedades e historial fitosanitario',
+          ),
+        ],
+      ),
+            bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedTab,
+        onDestinationSelected: _onTabSelected,
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.eco_outlined),
+            selectedIcon: Icon(Icons.eco),
+            label: 'Inicio',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.timeline_outlined),
+            selectedIcon: Icon(Icons.timeline),
+            label: 'Seguimiento',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.smart_toy_outlined),
+            selectedIcon: Icon(Icons.smart_toy),
+            label: 'Asistente',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            selectedIcon: Icon(Icons.person),
+            label: 'Perfil',
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _onTabSelected(int i) {
+    switch (i) {
+      case 0:
+        setState(() => _selectedTab = 0);
+        break;
+      case 1: // Seguimiento: reutiliza el flujo de historial por lote/planta
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const SeleccionarLoteScreen(modo: ModoSeleccionLote.historial),
+          ),
+        );
+        break;
+      case 2: // Asistente (chatbot): pendiente de construir
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('El asistente fitosanitario estará disponible próximamente.')),
+        );
+        break;
+      case 3: // Perfil: pendiente de construir
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('El perfil estará disponible próximamente.')),
+        );
+        break;
+    }
+  }
+
+  Widget _chip(IconData icon, String label, Color bg, Color fg) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 12, color: fg),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(label,
+                  style: TextStyle(fontSize: 11, color: fg, fontWeight: FontWeight.w600),
+                  overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _catalogoFitosanitarioCard(BuildContext context) {
+    // Datos de ejemplo. Reemplazar por GET /enfermedades, GET /plagas,
+    // GET /tratamientos cuando conectemos el servicio real.
+    const totalEnfermedades = 7;
+    const totalPlagas = 4;
+    const totalTratamientos = 6;
+    const total = totalEnfermedades + totalPlagas + totalTratamientos;
+
+    void abrirCatalogo() => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const CatalogoFitosanitarioScreen()),
+        );
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: abrirCatalogo,
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(color: const Color(0xFF1B4332), borderRadius: BorderRadius.circular(16)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('BASE DE CONOCIMIENTOS',
+                      style: TextStyle(color: Colors.white70, fontSize: 11, letterSpacing: 1)),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text('$total registros',
+                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text('Catálogo fitosanitario',
+                  style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              const Text(
+                'Enfermedades, plagas y tratamientos validados para el '
+                'cultivo de guanábana en El Carmen.',
+                style: TextStyle(color: Colors.white70, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  _miniStat(Icons.coronavirus_outlined, '$totalEnfermedades', 'Enfermedades'),
+                  const SizedBox(width: 10),
+                  _miniStat(Icons.bug_report_outlined, '$totalPlagas', 'Plagas'),
+                  const SizedBox(width: 10),
+                  _miniStat(Icons.science_outlined, '$totalTratamientos', 'Tratamientos'),
+                ],
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: abrirCatalogo,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white54),
+                ),
+                icon: const Icon(Icons.menu_book_outlined, size: 18),
+                label: const Text('Explorar'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _miniStat(IconData icon, String numero, String label) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.08),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: Colors.white, size: 16),
+            const SizedBox(height: 2),
+            Text(numero, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+            Text(label, style: const TextStyle(color: Colors.white60, fontSize: 9)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _accionPrimaria({
+    required IconData icon,
+    required String titulo,
+    required String subtitulo,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: const Color(0xFF1B4332),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Icon(icon, color: Colors.white, size: 28),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(titulo,
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16)),
+                    const SizedBox(height: 2),
+                    Text(subtitulo, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: Colors.white),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _accionSecundaria({
+    required IconData icon,
+    required String titulo,
+    required String subtitulo,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE5E7EB)),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, color: const Color(0xFF1B4332)),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(subtitulo, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _infoBanner(String texto) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: const Color(0xFFEFF6F1), borderRadius: BorderRadius.circular(12)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.info_outline, color: Color(0xFF1B4332), size: 18),
+          const SizedBox(width: 10),
+          Expanded(child: Text(texto, style: const TextStyle(fontSize: 12, color: Color(0xFF1B4332)))),
+        ],
+      ),
+    );
+  }
+}
