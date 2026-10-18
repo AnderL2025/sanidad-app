@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import '../models/usuario_sesion.dart';
+import '../config/api_config.dart';
 import 'almacenamiento_local.dart';
 
 class AuthException implements Exception {
@@ -17,7 +20,7 @@ class AuthService {
   AuthService._();
   static final AuthService instance = AuthService._();
 
-  static const String _authBaseUrl = 'http://10.0.2.2:3001';
+  static const String _authBaseUrl = ApiConfig.loginBase;
   static const _storage = FlutterSecureStorage();
 
   static const _kAccessToken = 'access_token';
@@ -25,16 +28,28 @@ class AuthService {
   static const _kUsuario = 'usuario_sesion';
 
   Future<UsuarioSesion> login(String cedula, String password) async {
-    final res = await http.post(
-      Uri.parse('$_authBaseUrl/auth/login'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'ruc': cedula, // el backend de login acepta cédula (10) o RUC (13) bajo esta clave
-        'password': password,
-        'cliente': 'movil',
-        'dispositivo': 'App Sanidad Flutter',
-      }),
-    );
+    final http.Response res;
+    try {
+      res = await http
+          .post(
+            Uri.parse('$_authBaseUrl/auth/login'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'ruc': cedula, // el login actual acepta cédula (10) o RUC (13) bajo esta clave
+              'password': password,
+              'cliente': 'movil',
+              'dispositivo': 'App Sanidad Flutter',
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+    } on TimeoutException {
+      throw AuthException(
+          'El servidor de login no responde ($_authBaseUrl). Revisa que esté encendido y que la app apunte a la IP correcta de tu PC.');
+    } on SocketException {
+      throw AuthException('No se pudo conectar con el servidor de login ($_authBaseUrl).');
+    } on http.ClientException {
+      throw AuthException('No se pudo conectar con el servidor de login ($_authBaseUrl).');
+    }
 
     final decoded = res.body.isNotEmpty ? jsonDecode(res.body) : null;
 

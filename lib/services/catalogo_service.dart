@@ -1,3 +1,4 @@
+import '../config/api_config.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'auth_service.dart';
@@ -77,7 +78,7 @@ class CatalogoService {
   CatalogoService._();
   static final CatalogoService instance = CatalogoService._();
 
-  static const String _base = 'http://10.0.2.2:3000/api/v1/catalogo';
+  static const String _base = '${ApiConfig.sanidadBase}/catalogo';
 
   Future<Map<String, String>> _headers() async {
     final token = await AuthService.instance.obtenerToken();

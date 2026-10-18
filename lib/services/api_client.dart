@@ -2,13 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
+import '../config/api_config.dart';
 import 'almacenamiento_local.dart';
 import 'auth_service.dart';
 
 /// 10.0.2.2 apunta al localhost de tu PC desde el emulador Android.
 /// En un dispositivo físico, usa la IP de tu máquina en la red local.
 class ApiClient {
-  static const String baseUrl = 'http://10.0.2.2:3000/api/v1';
+  static const String baseUrl = ApiConfig.sanidadBase;
 
   Future<Map<String, String>> _headers({bool conContentType = false}) async {
     final token = await AuthService.instance.obtenerToken();
