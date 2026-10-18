@@ -1,5 +1,7 @@
 import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import '../models/usuario_sesion.dart';
+import '../services/auth_service.dart';
 import '../services/catalogo_service.dart';
 import 'catalogo_items_screen.dart';
 
@@ -95,6 +97,8 @@ class _CatalogoFitosanitarioScreenState extends State<CatalogoFitosanitarioScree
               'Explora la base de conocimientos validada para el cultivo de guanábana en la granja experimental El Carmen.',
               style: TextStyle(color: AppColors.textMuted, fontSize: 12.5),
             ),
+            const SizedBox(height: 12),
+            const _ChipRol(),
             const SizedBox(height: 16),
             _tarjeta(
               tipo: TipoCatalogo.enfermedad,
@@ -125,6 +129,43 @@ class _CatalogoFitosanitarioScreenState extends State<CatalogoFitosanitarioScree
           ],
         ),
       ),
+    );
+  }
+}
+
+
+/// Muestra con qué rol se entró y qué puede hacer en el catálogo.
+class _ChipRol extends StatelessWidget {
+  const _ChipRol();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<UsuarioSesion?>(
+      future: AuthService.instance.obtenerUsuarioActual(),
+      builder: (_, snap) {
+        final u = snap.data;
+        if (u == null) return const SizedBox.shrink();
+        final edita = u.puedeEditarCatalogo;
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: edita ? AppColors.primarySoft : AppColors.surfaceTonal,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(children: [
+            Icon(edita ? Icons.edit_note : Icons.lock_outline, size: 20, color: AppColors.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                edita
+                    ? 'Rol ${u.rol}: puedes agregar, editar y eliminar fichas.'
+                    : 'Rol ${u.rol}: modo lectura (consultar y poner fotos). Para editar el catálogo entra como Docente o Administrador.',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary),
+              ),
+            ),
+          ]),
+        );
+      },
     );
   }
 }

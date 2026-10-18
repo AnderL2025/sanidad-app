@@ -4,6 +4,7 @@ import '../services/auth_service.dart';
 import '../services/catalogo_service.dart';
 import '../services/imagen_local.dart';
 import '../theme/app_theme.dart';
+import '../widgets/dialogo_eliminar.dart';
 import '../widgets/ficha_imagen.dart';
 import '../widgets/nivel_badge.dart';
 import 'catalogo_detalle_screen.dart';
@@ -48,6 +49,7 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
   bool _sinConexion = false;
   String? _error;
   bool _puedeEditar = false;
+  bool _permisoListo = false;
   bool _verEliminados = false;
   String _nivel = 'Todos';
   String _q = '';
@@ -56,6 +58,7 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
   void initState() {
     super.initState();
     _puedeEditar = widget.puedeEditar ?? false;
+    _permisoListo = widget.puedeEditar != null;
     _cargarPermiso();
     ImagenLocal.instance.iniciar().then((_) {
       if (mounted) setState(() {});
@@ -72,7 +75,12 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
   Future<void> _cargarPermiso() async {
     if (widget.puedeEditar != null) return;
     final u = await AuthService.instance.obtenerUsuarioActual();
-    if (mounted) setState(() => _puedeEditar = u?.puedeEditarCatalogo ?? false);
+    if (mounted) {
+      setState(() {
+        _puedeEditar = u?.puedeEditarCatalogo ?? false;
+        _permisoListo = true;
+      });
+    }
   }
 
   Future<void> _cargar() async {
@@ -133,6 +141,40 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
     if (!mounted) return;
     _cargar();
     if (eliminada != null) _avisoEliminada(eliminada);
+  }
+
+  Future<void> _editar(FichaCatalogo f) async {
+    final actualizada = await Navigator.push<FichaCatalogo>(
+      context,
+      MaterialPageRoute(builder: (_) => CatalogoFormScreen(tipo: widget.tipo, ficha: f)),
+    );
+    if (actualizada != null) {
+      _mensaje('Cambios guardados en "${actualizada.nombreComun}"');
+      _cargar();
+    }
+  }
+
+  Future<void> _eliminar(FichaCatalogo f) async {
+    if (!await confirmarEliminar(context, widget.tipo, f)) return;
+    try {
+      await _svc.desactivar(widget.tipo.ruta, f.id);
+      if (!mounted) return;
+      _cargar();
+      _avisoEliminada(f);
+    } catch (e) {
+      _mensaje(e.toString());
+    }
+  }
+
+  Future<void> _restaurar(FichaCatalogo f) async {
+    try {
+      await _svc.restaurar(widget.tipo.ruta, f.id);
+      if (!mounted) return;
+      _mensaje('"${f.nombreComun}" restaurada');
+      _cargar();
+    } catch (e) {
+      _mensaje(e.toString());
+    }
   }
 
   void _avisoEliminada(FichaCatalogo f) {
@@ -226,6 +268,22 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
               ),
             ]),
           ),
+        if (_permisoListo && !_puedeEditar)
+          Container(
+            width: double.infinity,
+            color: AppColors.primarySoft,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: const Row(children: [
+              Icon(Icons.lock_outline, size: 16, color: AppColors.primary),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Modo lectura: para agregar, editar o eliminar necesitas rol Docente o Administrador.',
+                  style: TextStyle(fontSize: 12, color: AppColors.primary, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ]),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
           child: TextField(
@@ -295,7 +353,15 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
       itemCount: lista.length,
       itemBuilder: (_, i) => Padding(
         padding: const EdgeInsets.only(bottom: 10),
-        child: _FichaCard(tipo: widget.tipo, ficha: lista[i], onTap: () => _abrirDetalle(lista[i])),
+        child: _FichaCard(
+          tipo: widget.tipo,
+          ficha: lista[i],
+          puedeEditar: _puedeEditar,
+          onTap: () => _abrirDetalle(lista[i]),
+          onEditar: () => _editar(lista[i]),
+          onEliminar: () => _eliminar(lista[i]),
+          onRestaurar: () => _restaurar(lista[i]),
+        ),
       ),
     );
   }
@@ -350,8 +416,20 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
 class _FichaCard extends StatelessWidget {
   final TipoCatalogo tipo;
   final FichaCatalogo ficha;
+  final bool puedeEditar;
   final VoidCallback onTap;
-  const _FichaCard({required this.tipo, required this.ficha, required this.onTap});
+  final VoidCallback onEditar;
+  final VoidCallback onEliminar;
+  final VoidCallback onRestaurar;
+  const _FichaCard({
+    required this.tipo,
+    required this.ficha,
+    required this.puedeEditar,
+    required this.onTap,
+    required this.onEditar,
+    required this.onEliminar,
+    required this.onRestaurar,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -426,7 +504,39 @@ class _FichaCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, color: AppColors.textMuted),
+              if (puedeEditar)
+                PopupMenuButton<String>(
+                  tooltip: 'Acciones',
+                  icon: const Icon(Icons.more_vert, color: AppColors.textMuted),
+                  onSelected: (v) {
+                    if (v == 'editar') onEditar();
+                    if (v == 'eliminar') onEliminar();
+                    if (v == 'restaurar') onRestaurar();
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'editar',
+                      child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.edit_outlined), title: Text('Editar')),
+                    ),
+                    if (inactiva)
+                      const PopupMenuItem(
+                        value: 'restaurar',
+                        child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.restore), title: Text('Restaurar')),
+                      )
+                    else
+                      const PopupMenuItem(
+                        value: 'eliminar',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.delete_outline, color: AppColors.danger),
+                          title: Text('Eliminar', style: TextStyle(color: AppColors.danger)),
+                        ),
+                      ),
+                  ],
+                )
+              else
+                const Icon(Icons.chevron_right, color: AppColors.textMuted),
             ],
           ),
         ),

@@ -3,6 +3,7 @@ import '../models/tipo_catalogo.dart';
 import '../services/catalogo_service.dart';
 import '../services/imagen_local.dart';
 import '../theme/app_theme.dart';
+import '../widgets/dialogo_eliminar.dart';
 import '../widgets/ficha_imagen.dart';
 import '../widgets/nivel_badge.dart';
 import 'catalogo_form_screen.dart';
@@ -94,25 +95,7 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
   }
 
   Future<void> _eliminar() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text('Eliminar ${_t.singular.toLowerCase()}'),
-        content: Text(
-          '"${_f.nombreComun}" dejará de mostrarse y de poder elegirse al registrar afectaciones. '
-          'Los registros históricos se conservan y podrás restaurarla cuando quieras.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Eliminar'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
+    if (!await confirmarEliminar(context, _t, _f)) return;
     setState(() => _ocupado = true);
     try {
       await _svc.desactivar(_t.ruta, _f.id);
@@ -152,6 +135,7 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
   Widget build(BuildContext context) {
     final f = _f;
     return Scaffold(
+      bottomNavigationBar: widget.puedeEditar ? _barraAcciones() : null,
       body: Stack(
         children: [
           CustomScrollView(
@@ -195,6 +179,40 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
     );
   }
 
+  /// Botones grandes y siempre visibles para docentes y administradores.
+  Widget _barraAcciones() {
+    return SafeArea(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: AppColors.border))),
+        child: Row(children: [
+          Expanded(
+            child: _inactiva
+                ? OutlinedButton.icon(
+                    onPressed: _ocupado ? null : _restaurar,
+                    icon: const Icon(Icons.restore),
+                    label: const Text('Restaurar'),
+                  )
+                : OutlinedButton.icon(
+                    onPressed: _ocupado ? null : _eliminar,
+                    style: OutlinedButton.styleFrom(foregroundColor: AppColors.danger, side: const BorderSide(color: AppColors.danger)),
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Eliminar'),
+                  ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: ElevatedButton.icon(
+              onPressed: _ocupado ? null : _editar,
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Editar'),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
   Widget _cabecera() {
     return SliverAppBar(
       pinned: true,
@@ -202,8 +220,14 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
       backgroundColor: _t.color,
       foregroundColor: Colors.white,
       actions: [
+        if (widget.puedeEditar)
+          IconButton(tooltip: 'Editar', icon: const Icon(Icons.edit_outlined), onPressed: _editar),
+        if (widget.puedeEditar && !_inactiva)
+          IconButton(tooltip: 'Eliminar', icon: const Icon(Icons.delete_outline), onPressed: _eliminar),
+        if (widget.puedeEditar && _inactiva)
+          IconButton(tooltip: 'Restaurar', icon: const Icon(Icons.restore), onPressed: _restaurar),
         PopupMenuButton<String>(
-          tooltip: 'Más opciones',
+          tooltip: 'Foto',
           onSelected: (v) {
             switch (v) {
               case 'foto':
@@ -221,9 +245,6 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
           itemBuilder: (_) => [
             PopupMenuItem(value: 'foto', child: Text(_tieneFoto ? 'Cambiar foto' : 'Agregar foto')),
             if (_tieneFoto) const PopupMenuItem(value: 'quitar_foto', child: Text('Quitar foto')),
-            if (widget.puedeEditar) const PopupMenuItem(value: 'editar', child: Text('Editar')),
-            if (widget.puedeEditar && !_inactiva) const PopupMenuItem(value: 'eliminar', child: Text('Eliminar')),
-            if (widget.puedeEditar && _inactiva) const PopupMenuItem(value: 'restaurar', child: Text('Restaurar')),
           ],
         ),
       ],
