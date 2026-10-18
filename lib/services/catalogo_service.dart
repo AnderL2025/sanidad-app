@@ -1,5 +1,7 @@
-import '../config/api_config.dart';
+import 'dart:async';
 import 'dart:convert';
+import '../config/api_config.dart';
+import 'almacenamiento_local.dart';
 import 'package:http/http.dart' as http;
 import 'auth_service.dart';
 
@@ -74,11 +76,14 @@ class FichaCatalogo {
 }
 
 /// Cliente del catálogo. [ruta] = 'enfermedades' | 'plagas' | 'tratamientos'.
+/// Las lecturas se guardan en el dispositivo: la lista aparece al instante y,
+/// sin conexión, se muestran los últimos datos descargados.
 class CatalogoService {
   CatalogoService._();
   static final CatalogoService instance = CatalogoService._();
 
   static const String _base = '${ApiConfig.sanidadBase}/catalogo';
+  static const Duration _timeout = Duration(seconds: 15);
 
   Future<Map<String, String>> _headers() async {
     final token = await AuthService.instance.obtenerToken();
@@ -102,48 +107,104 @@ class CatalogoService {
     try {
       final b = jsonDecode(utf8.decode(r.bodyBytes));
       final m = b['message'];
-      msg = m is List ? m.join('\n') : m.toString();
+      if (m is List) {
+        msg = m.join('\n');
+      } else if (m is Map && m['message'] != null) {
+        final mm = m['message'];
+        msg = mm is List ? mm.join('\n') : mm.toString();
+      } else {
+        msg = m.toString();
+      }
     } catch (_) {}
     throw CatalogoException(msg);
   }
 
-  Future<T> _try<T>(Future<T> Function() fn) async {
+  /// Escrituras: sin red no se puede guardar (el catálogo vive en la BD del servidor).
+  Future<T> _escribir<T>(Future<T> Function() fn) async {
     try {
       return await fn();
     } on CatalogoException {
       rethrow;
     } catch (_) {
+      throw CatalogoException('Sin conexión con el servidor. Inténtalo de nuevo cuando tengas red.');
+    }
+  }
+
+  /// GET con caché local. Devuelve (datos, vinoDelCache).
+  Future<(dynamic, bool)> _leer(String path) async {
+    final clave = 'catalogo$path';
+    try {
+      final r = await http.get(Uri.parse('$_base$path'), headers: await _headers()).timeout(_timeout);
+      final data = _procesar(r);
+      unawaited(AlmacenamientoLocal.instance.guardarCache(clave, utf8.decode(r.bodyBytes)));
+      return (data, false);
+    } on CatalogoException {
+      rethrow;
+    } catch (_) {
+      final guardado = await AlmacenamientoLocal.instance.leerCache(clave);
+      if (guardado != null && guardado.isNotEmpty) return (jsonDecode(guardado), true);
       throw CatalogoException('No se pudo conectar con el servidor.');
     }
   }
 
-  Future<List<FichaCatalogo>> listar(String ruta) => _try(() async {
-        final r = await http.get(Uri.parse('$_base/$ruta'), headers: await _headers());
-        return (_procesar(r) as List).map((e) => FichaCatalogo.fromJson(e)).toList();
-      });
+  static List<FichaCatalogo> _fichas(dynamic data) =>
+      (data as List).map((e) => FichaCatalogo.fromJson(e as Map<String, dynamic>)).toList();
 
-  Future<FichaCatalogo> crear(String ruta, Map<String, dynamic> body) => _try(() async {
-        final r = await http.post(Uri.parse('$_base/$ruta'),
-            headers: await _headers(), body: jsonEncode(body));
+  static String _ruta(String ruta, bool inactivos) => inactivos ? '/$ruta?inactivos=true' : '/$ruta';
+
+  /// Última lista guardada en el dispositivo (para pintar al instante). Null si no hay.
+  Future<List<FichaCatalogo>?> listarDeCache(String ruta, {bool inactivos = false}) async {
+    final c = await AlmacenamientoLocal.instance.leerCache('catalogo${_ruta(ruta, inactivos)}');
+    if (c == null || c.isEmpty) return null;
+    try {
+      return _fichas(jsonDecode(c));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Lista del servidor; [desdeCache] indica que no hubo red y son datos guardados.
+  Future<({List<FichaCatalogo> items, bool desdeCache})> listarConEstado(String ruta, {bool inactivos = false}) async {
+    final (data, cache) = await _leer(_ruta(ruta, inactivos));
+    return (items: _fichas(data), desdeCache: cache);
+  }
+
+  Future<List<FichaCatalogo>> listar(String ruta, {bool inactivos = false}) async =>
+      (await listarConEstado(ruta, inactivos: inactivos)).items;
+
+  Future<FichaCatalogo> crear(String ruta, Map<String, dynamic> body) => _escribir(() async {
+        final r = await http
+            .post(Uri.parse('$_base/$ruta'), headers: await _headers(), body: jsonEncode(body))
+            .timeout(_timeout);
         return FichaCatalogo.fromJson(_procesar(r));
       });
 
-  Future<FichaCatalogo> editar(String ruta, int id, Map<String, dynamic> body) => _try(() async {
-        final r = await http.patch(Uri.parse('$_base/$ruta/$id'),
-            headers: await _headers(), body: jsonEncode(body));
+  Future<FichaCatalogo> editar(String ruta, int id, Map<String, dynamic> body) => _escribir(() async {
+        final r = await http
+            .patch(Uri.parse('$_base/$ruta/$id'), headers: await _headers(), body: jsonEncode(body))
+            .timeout(_timeout);
         return FichaCatalogo.fromJson(_procesar(r));
       });
 
-  Future<void> desactivar(String ruta, int id) => _try(() async {
-        final r = await http.delete(Uri.parse('$_base/$ruta/$id'), headers: await _headers());
+  /// "Eliminar": la ficha deja de mostrarse y de poder elegirse, pero se conserva
+  /// (los registros históricos siguen mostrando su nombre) y se puede restaurar.
+  Future<void> desactivar(String ruta, int id) => _escribir(() async {
+        final r = await http.delete(Uri.parse('$_base/$ruta/$id'), headers: await _headers()).timeout(_timeout);
         _procesar(r);
       });
 
-  /// Tratamientos que aplican a una enfermedad o plaga.
-  Future<List<FichaCatalogo>> tratamientosDe(String ruta, int id) => _try(() async {
-        final r = await http.get(Uri.parse('$_base/$ruta/$id/tratamientos'), headers: await _headers());
-        return (_procesar(r) as List).map((e) => FichaCatalogo.fromJson(e)).toList();
+  Future<FichaCatalogo> restaurar(String ruta, int id) => _escribir(() async {
+        final r = await http
+            .post(Uri.parse('$_base/$ruta/$id/restaurar'), headers: await _headers())
+            .timeout(_timeout);
+        return FichaCatalogo.fromJson(_procesar(r));
       });
+
+  /// Tratamientos que aplican a una enfermedad o plaga.
+  Future<List<FichaCatalogo>> tratamientosDe(String ruta, int id) async {
+    final (data, _) = await _leer('/$ruta/$id/tratamientos');
+    return _fichas(data);
+  }
 
   /// Cantidad de fichas ACTIVAS de cada tipo, leída de la BD.
   Future<({int enfermedades, int plagas, int tratamientos})> conteos() async {

@@ -1,42 +1,36 @@
-import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import '../models/tipo_catalogo.dart';
 import '../services/auth_service.dart';
 import '../services/catalogo_service.dart';
+import '../services/imagen_local.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ficha_imagen.dart';
+import '../widgets/nivel_badge.dart';
+import 'catalogo_detalle_screen.dart';
+import 'catalogo_form_screen.dart';
 
-enum TipoCatalogo { enfermedad, plaga, tratamiento }
+// Los demás archivos importan el enum desde aquí desde siempre; se conserva.
+export '../models/tipo_catalogo.dart';
 
-extension TipoCatalogoX on TipoCatalogo {
-  String get titulo => switch (this) {
-        TipoCatalogo.enfermedad => 'Enfermedades',
-        TipoCatalogo.plaga => 'Plagas',
-        TipoCatalogo.tratamiento => 'Tratamientos',
-      };
-  String get singular => switch (this) {
-        TipoCatalogo.enfermedad => 'Enfermedad',
-        TipoCatalogo.plaga => 'Plaga',
-        TipoCatalogo.tratamiento => 'Tratamiento',
-      };
-  /// Segmento de la ruta del backend: /catalogo/<ruta>
-  String get ruta => switch (this) {
-        TipoCatalogo.enfermedad => 'enfermedades',
-        TipoCatalogo.plaga => 'plagas',
-        TipoCatalogo.tratamiento => 'tratamientos',
-      };
-  IconData get icon => switch (this) {
-        TipoCatalogo.enfermedad => Icons.coronavirus_outlined,
-        TipoCatalogo.plaga => Icons.bug_report_outlined,
-        TipoCatalogo.tratamiento => Icons.medication_outlined,
-      };
-  Color get color => switch (this) {
-        TipoCatalogo.enfermedad => AppColors.primaryLight,
-        TipoCatalogo.plaga => AppColors.tertiary,
-        TipoCatalogo.tratamiento => AppColors.secondaryDark,
-      };
+const _ordenNiveles = ['Muy alto', 'Alto', 'Medio - Alto', 'Medio', 'Bajo'];
+
+String _normalizar(String s) {
+  const de = 'áàäâéèëêíìïîóòöôúùüûñ';
+  const a = 'aaaaeeeeiiiioooouuuun';
+  final b = StringBuffer();
+  for (final c in s.toLowerCase().runes) {
+    final ch = String.fromCharCode(c);
+    final i = de.indexOf(ch);
+    b.write(i >= 0 ? a[i] : ch);
+  }
+  return b.toString();
 }
 
-/// Lista del catálogo leída de la BD (tabla fito_catalogo).
+/// Lista del catálogo (tabla fito_catalogo). Muestra al instante lo último guardado
+/// en el dispositivo y se actualiza en segundo plano.
 class CatalogoItemsScreen extends StatefulWidget {
   final TipoCatalogo tipo;
+
   /// Si es null se calcula con el rol del usuario en sesión (DOCENTE/ADMIN pueden editar).
   final bool? puedeEditar;
   const CatalogoItemsScreen({super.key, required this.tipo, this.puedeEditar});
@@ -46,15 +40,33 @@ class CatalogoItemsScreen extends StatefulWidget {
 }
 
 class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
-  late Future<List<FichaCatalogo>> _futuro;
+  final _svc = CatalogoService.instance;
+  final _busquedaCtrl = TextEditingController();
+
+  List<FichaCatalogo>? _items;
+  bool _actualizando = true;
+  bool _sinConexion = false;
+  String? _error;
   bool _puedeEditar = false;
+  bool _verEliminados = false;
+  String _nivel = 'Todos';
+  String _q = '';
 
   @override
   void initState() {
     super.initState();
     _puedeEditar = widget.puedeEditar ?? false;
     _cargarPermiso();
-    _futuro = CatalogoService.instance.listar(widget.tipo.ruta);
+    ImagenLocal.instance.iniciar().then((_) {
+      if (mounted) setState(() {});
+    });
+    _cargar();
+  }
+
+  @override
+  void dispose() {
+    _busquedaCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _cargarPermiso() async {
@@ -63,415 +75,360 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
     if (mounted) setState(() => _puedeEditar = u?.puedeEditarCatalogo ?? false);
   }
 
-  void _recargar() => setState(() => _futuro = CatalogoService.instance.listar(widget.tipo.ruta));
+  Future<void> _cargar() async {
+    final ruta = widget.tipo.ruta;
+    if (_items == null) {
+      final guardado = await _svc.listarDeCache(ruta, inactivos: _verEliminados);
+      if (mounted && guardado != null && _items == null) setState(() => _items = guardado);
+    }
+    if (!mounted) return;
+    setState(() {
+      _actualizando = true;
+      _error = null;
+    });
+    try {
+      final r = await _svc.listarConEstado(ruta, inactivos: _verEliminados);
+      if (!mounted) return;
+      setState(() {
+        _items = r.items;
+        _sinConexion = r.desdeCache;
+        _actualizando = false;
+        if (_nivel != 'Todos' && !r.items.any((f) => f.nivelImportancia == _nivel)) _nivel = 'Todos';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _actualizando = false;
+      });
+    }
+  }
 
-  Future<void> _abrirFormulario([FichaCatalogo? ficha]) async {
-    final guardado = await Navigator.push<bool>(
+  void _alternarEliminados() {
+    setState(() {
+      _verEliminados = !_verEliminados;
+      _items = null;
+    });
+    _cargar();
+  }
+
+  Future<void> _nuevo() async {
+    final creada = await Navigator.push<FichaCatalogo>(
       context,
-      MaterialPageRoute(builder: (_) => CatalogoFormScreen(tipo: widget.tipo, ficha: ficha)),
+      MaterialPageRoute(builder: (_) => CatalogoFormScreen(tipo: widget.tipo)),
     );
-    if (guardado == true) _recargar();
+    if (creada != null) {
+      _mensaje('${widget.tipo.singular} "${creada.nombreComun}" creada');
+      _cargar();
+    }
   }
 
   Future<void> _abrirDetalle(FichaCatalogo f) async {
-    final cambio = await Navigator.push<bool>(
+    final eliminada = await Navigator.push<FichaCatalogo>(
       context,
       MaterialPageRoute(
         builder: (_) => CatalogoDetalleScreen(tipo: widget.tipo, ficha: f, puedeEditar: _puedeEditar),
       ),
     );
-    if (cambio == true) _recargar();
+    if (!mounted) return;
+    _cargar();
+    if (eliminada != null) _avisoEliminada(eliminada);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final t = widget.tipo;
-    return Scaffold(
-      appBar: AppBar(title: Text(t.titulo)),
-      floatingActionButton: _puedeEditar
-          ? FloatingActionButton.extended(
-              onPressed: () => _abrirFormulario(),
-              icon: const Icon(Icons.add),
-              label: const Text('Nuevo'),
-            )
-          : null,
-      body: FutureBuilder<List<FichaCatalogo>>(
-        future: _futuro,
-        builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+  void _avisoEliminada(FichaCatalogo f) {
+    final m = ScaffoldMessenger.of(context);
+    m.hideCurrentSnackBar();
+    m.showSnackBar(SnackBar(
+      content: Text('"${f.nombreComun}" eliminada'),
+      action: SnackBarAction(
+        label: 'Deshacer',
+        onPressed: () async {
+          try {
+            await _svc.restaurar(widget.tipo.ruta, f.id);
+            if (mounted) _cargar();
+          } catch (e) {
+            _mensaje(e.toString());
           }
-          if (snap.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.cloud_off, size: 48, color: Colors.grey.shade500),
-                  const SizedBox(height: 12),
-                  Text(snap.error.toString(), textAlign: TextAlign.center),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(onPressed: _recargar, icon: const Icon(Icons.refresh), label: const Text('Reintentar')),
-                ]),
-              ),
-            );
-          }
-          final items = snap.data!;
-          if (items.isEmpty) {
-            return Center(child: Text('Aún no hay ${t.titulo.toLowerCase()} registrados.'));
-          }
-          return RefreshIndicator(
-            onRefresh: () async => _recargar(),
-            child: ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-              itemCount: items.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (_, i) {
-                final f = items[i];
-                final sub = f.nombreCientifico?.isNotEmpty == true
-                    ? f.nombreCientifico!
-                    : (f.ingredienteActivo?.isNotEmpty == true ? f.ingredienteActivo! : (f.clasificacion ?? ''));
-                return Card(
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(color: Colors.grey.shade300),
-                  ),
-                  child: ListTile(
-                    onTap: () => _abrirDetalle(f),
-                    leading: CircleAvatar(
-                      backgroundColor: t.color.withOpacity(0.12),
-                      child: Icon(t.icon, color: t.color),
-                    ),
-                    title: Text(f.nombreComun, style: const TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: sub.isEmpty ? null : Text(sub, style: const TextStyle(fontStyle: FontStyle.italic)),
-                    trailing: f.nivelImportancia == null
-                        ? const Icon(Icons.chevron_right)
-                        : Chip(
-                            label: Text(f.nivelImportancia!, style: const TextStyle(fontSize: 11)),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                  ),
-                );
-              },
-            ),
-          );
         },
       ),
-    );
+    ));
   }
-}
 
-/// Detalle de una ficha. Editar/Desactivar solo si [puedeEditar].
-class CatalogoDetalleScreen extends StatefulWidget {
-  final TipoCatalogo tipo;
-  final FichaCatalogo ficha;
-  final bool puedeEditar;
-  const CatalogoDetalleScreen({super.key, required this.tipo, required this.ficha, required this.puedeEditar});
+  void _mensaje(String texto) {
+    if (!mounted) return;
+    final m = ScaffoldMessenger.of(context);
+    m.hideCurrentSnackBar();
+    m.showSnackBar(SnackBar(content: Text(texto)));
+  }
+
+  List<FichaCatalogo> _filtrados() {
+    final q = _normalizar(_q.trim());
+    return _items!.where((f) {
+      if (_nivel != 'Todos' && f.nivelImportancia != _nivel) return false;
+      if (q.isEmpty) return true;
+      final texto = _normalizar('${f.nombreComun} ${f.nombreCientifico ?? ''} ${f.clasificacion ?? ''} ${f.ingredienteActivo ?? ''}');
+      return texto.contains(q);
+    }).toList();
+  }
+
+  List<String> _nivelesPresentes() {
+    final presentes = _items!.map((f) => f.nivelImportancia).whereType<String>().toSet();
+    return _ordenNiveles.where(presentes.contains).toList();
+  }
 
   @override
-  State<CatalogoDetalleScreen> createState() => _CatalogoDetalleScreenState();
-}
-
-class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
-  late FichaCatalogo _f = widget.ficha;
-  bool _cambio = false;
-  Future<List<FichaCatalogo>>? _tratamientos;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.tipo != TipoCatalogo.tratamiento) {
-      _tratamientos = CatalogoService.instance.tratamientosDe(widget.tipo.ruta, _f.id);
-    }
-  }
-
-  Future<void> _editar() async {
-    final guardado = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(builder: (_) => CatalogoFormScreen(tipo: widget.tipo, ficha: _f)),
-    );
-    if (guardado == true && mounted) {
-      // Se recarga la lista; aquí volvemos para que se refresque.
-      Navigator.pop(context, true);
-    }
-  }
-
-  Future<void> _desactivar() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text('Desactivar ${widget.tipo.singular.toLowerCase()}'),
-        content: Text('"${_f.nombreComun}" dejará de mostrarse en el catálogo. Los registros históricos se conservan.'),
+  Widget build(BuildContext context) {
+    final t = widget.tipo;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(t.titulo),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Desactivar')),
+          if (_puedeEditar)
+            IconButton(
+              tooltip: _verEliminados ? 'Ocultar eliminadas' : 'Ver eliminadas',
+              icon: Icon(_verEliminados ? Icons.visibility : Icons.visibility_off_outlined),
+              onPressed: _alternarEliminados,
+            ),
         ],
       ),
+      floatingActionButton: _puedeEditar
+          ? FloatingActionButton.extended(
+              onPressed: _nuevo,
+              icon: const Icon(Icons.add),
+              label: Text(t.nuevo),
+            )
+          : null,
+      body: _cuerpo(),
     );
-    if (ok != true) return;
-    try {
-      await CatalogoService.instance.desactivar(widget.tipo.ruta, _f.id);
-      if (mounted) Navigator.pop(context, true);
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+  }
+
+  Widget _cuerpo() {
+    if (_items == null) {
+      if (_error != null) return _vistaError();
+      return const Center(child: CircularProgressIndicator());
     }
-  }
-
-  Widget _bloque(String titulo, List<String> items) {
-    if (items.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 18),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(titulo, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-        const SizedBox(height: 6),
-        ...items.map((s) => Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('•  '),
-                Expanded(child: Text(s)),
-              ]),
-            )),
-      ]),
-    );
-  }
-
-  Widget _campo(String etiqueta, String? valor) {
-    if (valor == null || valor.trim().isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(etiqueta, style: TextStyle(fontSize: 12, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
-        Text(valor),
-      ]),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = widget.tipo;
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) Navigator.pop(context, _cambio);
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(t.singular),
-          actions: [
-            if (widget.puedeEditar) ...[
-              IconButton(onPressed: _editar, icon: const Icon(Icons.edit_outlined), tooltip: 'Editar'),
-              IconButton(onPressed: _desactivar, icon: const Icon(Icons.delete_outline), tooltip: 'Desactivar'),
-            ],
-          ],
-        ),
-        body: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Row(children: [
-              CircleAvatar(radius: 26, backgroundColor: t.color.withOpacity(0.12), child: Icon(t.icon, color: t.color, size: 28)),
-              const SizedBox(width: 14),
+    final lista = _filtrados();
+    final niveles = widget.tipo == TipoCatalogo.tratamiento ? <String>[] : _nivelesPresentes();
+    return Column(
+      children: [
+        if (_actualizando) const LinearProgressIndicator(minHeight: 2),
+        if (_sinConexion)
+          Container(
+            width: double.infinity,
+            color: AppColors.tertiarySoft,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: const Row(children: [
+              Icon(Icons.cloud_off, size: 16, color: AppColors.tertiary),
+              SizedBox(width: 8),
               Expanded(
-                child: Text(_f.nombreComun, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                child: Text('Sin conexión: mostrando los últimos datos guardados',
+                    style: TextStyle(fontSize: 12, color: AppColors.tertiary, fontWeight: FontWeight.w600)),
               ),
             ]),
-            _campo('Nombre científico', _f.nombreCientifico),
-            _campo('Clasificación', _f.clasificacion),
-            _campo('Nivel de importancia', _f.nivelImportancia),
-            _campo('Ingrediente activo', _f.ingredienteActivo),
-            _campo('Dosis', _f.dosis),
-            _campo('Modo de uso', _f.modoUso),
-            _campo('Descripción', _f.descripcion),
-            _bloque('Síntomas', _f.sintomas),
-            _bloque('Órganos afectados', _f.organosAfectados),
-            _bloque('Condiciones favorables', _f.condicionesFavorables),
-            if (_tratamientos != null)
-              FutureBuilder<List<FichaCatalogo>>(
-                future: _tratamientos,
-                builder: (_, s) {
-                  if (!s.hasData || s.data!.isEmpty) return const SizedBox.shrink();
-                  return _bloque('Tratamientos asociados', s.data!.map((e) => e.nombreComun).toList());
-                },
-              ),
-          ],
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: TextField(
+            controller: _busquedaCtrl,
+            onChanged: (v) => setState(() => _q = v),
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Buscar por nombre o clasificación',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: _q.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Borrar búsqueda',
+                      icon: const Icon(Icons.close),
+                      onPressed: () {
+                        _busquedaCtrl.clear();
+                        setState(() => _q = '');
+                      },
+                    ),
+            ),
+          ),
         ),
+        if (niveles.length > 1)
+          SizedBox(
+            height: 46,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              children: [
+                for (final n in ['Todos', ...niveles])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(n, style: const TextStyle(fontSize: 12)),
+                      selected: _nivel == n,
+                      onSelected: (_) => setState(() => _nivel = n),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 2),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              '${lista.length} ${lista.length == 1 ? widget.tipo.singular.toLowerCase() : widget.tipo.titulo.toLowerCase()}',
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _cargar,
+            child: lista.isEmpty ? _vistaVacia() : _listado(lista),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _listado(List<FichaCatalogo> lista) {
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
+      itemCount: lista.length,
+      itemBuilder: (_, i) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: _FichaCard(tipo: widget.tipo, ficha: lista[i], onTap: () => _abrirDetalle(lista[i])),
+      ),
+    );
+  }
+
+  Widget _vistaVacia() {
+    final t = widget.tipo;
+    final hayFiltro = _q.trim().isNotEmpty || _nivel != 'Todos';
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        const SizedBox(height: 56),
+        Icon(hayFiltro ? Icons.search_off : t.icon, size: 56, color: AppColors.textMuted),
+        const SizedBox(height: 12),
+        Text(
+          hayFiltro ? 'No hay resultados' : 'Aún no hay ${t.titulo.toLowerCase()}',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Text(
+            hayFiltro
+                ? 'Prueba con otra búsqueda o quita el filtro.'
+                : (_puedeEditar ? 'Toca "${t.nuevo}" para agregar la primera.' : 'Cuando se agreguen, aparecerán aquí.'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.textMuted),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _vistaError() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.cloud_off, size: 48, color: AppColors.textMuted),
+          const SizedBox(height: 12),
+          Text(_error ?? 'Error', textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(onPressed: _cargar, icon: const Icon(Icons.refresh), label: const Text('Reintentar')),
+        ]),
       ),
     );
   }
 }
 
-/// Crear o editar. Guarda en la BD vía POST/PATCH /catalogo/<ruta>. Solo DOCENTE/ADMIN (lo exige el backend).
-class CatalogoFormScreen extends StatefulWidget {
+/// Tarjeta de una ficha. Sin sombras ni capas de opacidad para que el
+/// desplazamiento sea fluido en teléfonos de gama baja.
+class _FichaCard extends StatelessWidget {
   final TipoCatalogo tipo;
-  final FichaCatalogo? ficha;
-  const CatalogoFormScreen({super.key, required this.tipo, this.ficha});
-
-  @override
-  State<CatalogoFormScreen> createState() => _CatalogoFormScreenState();
-}
-
-class _CatalogoFormScreenState extends State<CatalogoFormScreen> {
-  final _form = GlobalKey<FormState>();
-  late final TextEditingController _nombre, _cientifico, _clasif, _descripcion, _sintomas, _organos, _condiciones, _ingrediente, _dosis, _modoUso;
-  String? _nivel;
-  bool _guardando = false;
-
-  // Para tratamientos: a qué enfermedades/plagas aplica
-  final Set<int> _relacionados = {};
-  List<FichaCatalogo> _enfermedades = [];
-  List<FichaCatalogo> _plagas = [];
-
-  static const _niveles = ['Bajo', 'Medio', 'Medio - Alto', 'Alto', 'Muy alto'];
-
-  bool get _esTratamiento => widget.tipo == TipoCatalogo.tratamiento;
-
-  @override
-  void initState() {
-    super.initState();
-    final f = widget.ficha;
-    String j(List<String>? l) => (l ?? []).join('\n');
-    _nombre = TextEditingController(text: f?.nombreComun);
-    _cientifico = TextEditingController(text: f?.nombreCientifico);
-    _clasif = TextEditingController(text: f?.clasificacion);
-    _descripcion = TextEditingController(text: f?.descripcion);
-    _sintomas = TextEditingController(text: j(f?.sintomas));
-    _organos = TextEditingController(text: j(f?.organosAfectados));
-    _condiciones = TextEditingController(text: j(f?.condicionesFavorables));
-    _ingrediente = TextEditingController(text: f?.ingredienteActivo);
-    _dosis = TextEditingController(text: f?.dosis);
-    _modoUso = TextEditingController(text: f?.modoUso);
-    _nivel = _niveles.contains(f?.nivelImportancia) ? f!.nivelImportancia : null;
-    if (f != null) _relacionados.addAll(f.relacionados);
-    if (_esTratamiento) _cargarOpciones();
-  }
-
-  Future<void> _cargarOpciones() async {
-    try {
-      final r = await Future.wait([
-        CatalogoService.instance.listar('enfermedades'),
-        CatalogoService.instance.listar('plagas'),
-      ]);
-      if (mounted) setState(() { _enfermedades = r[0]; _plagas = r[1]; });
-    } catch (_) {}
-  }
-
-  @override
-  void dispose() {
-    for (final c in [_nombre, _cientifico, _clasif, _descripcion, _sintomas, _organos, _condiciones, _ingrediente, _dosis, _modoUso]) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  List<String> _lineas(TextEditingController c) =>
-      c.text.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-
-  String? _opt(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
-
-  Future<void> _guardar() async {
-    if (!_form.currentState!.validate()) return;
-    setState(() => _guardando = true);
-
-    final body = <String, dynamic>{
-      'nombreComun': _nombre.text.trim(),
-      if (_opt(_descripcion) != null) 'descripcion': _opt(_descripcion),
-    };
-    if (_esTratamiento) {
-      body['ingredienteActivo'] = _ingrediente.text.trim();
-      body['dosis'] = _dosis.text.trim();
-      body['modoUso'] = _modoUso.text.trim();
-      body['clasificacion'] = _clasif.text.trim();
-      body['relacionados'] = _relacionados.toList();
-    } else {
-      body['nombreCientifico'] = _cientifico.text.trim();
-      body['clasificacion'] = _clasif.text.trim();
-      if (_nivel != null) body['nivelImportancia'] = _nivel;
-      body['sintomas'] = _lineas(_sintomas);
-      body['organosAfectados'] = _lineas(_organos);
-      body['condicionesFavorables'] = _lineas(_condiciones);
-    }
-
-    try {
-      if (widget.ficha == null) {
-        await CatalogoService.instance.crear(widget.tipo.ruta, body);
-      } else {
-        await CatalogoService.instance.editar(widget.tipo.ruta, widget.ficha!.id, body);
-      }
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Guardado correctamente')));
-      Navigator.pop(context, true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _guardando = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-    }
-  }
-
-  Widget _txt(String label, TextEditingController c, {int lineas = 1, String? hint, bool requerido = false}) => Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: TextFormField(
-          controller: c,
-          minLines: lineas,
-          maxLines: lineas == 1 ? 1 : lineas + 3,
-          decoration: InputDecoration(labelText: label + (requerido ? ' *' : ''), hintText: hint, border: const OutlineInputBorder()),
-          validator: requerido ? (v) => (v == null || v.trim().isEmpty) ? 'Campo obligatorio' : null : null,
-        ),
-      );
+  final FichaCatalogo ficha;
+  final VoidCallback onTap;
+  const _FichaCard({required this.tipo, required this.ficha, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final t = widget.tipo;
-    final editando = widget.ficha != null;
-    return Scaffold(
-      appBar: AppBar(title: Text('${editando ? 'Editar' : 'Nueva'} ${t.singular.toLowerCase()}')),
-      body: Form(
-        key: _form,
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            _txt('Nombre común', _nombre, requerido: true),
-            if (!_esTratamiento) ...[
-              _txt('Nombre científico', _cientifico),
-              _txt('Clasificación', _clasif),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: DropdownButtonFormField<String>(
-                  value: _nivel,
-                  decoration: const InputDecoration(labelText: 'Nivel de importancia', border: OutlineInputBorder()),
-                  items: _niveles.map((n) => DropdownMenuItem(value: n, child: Text(n))).toList(),
-                  onChanged: (v) => setState(() => _nivel = v),
+    final f = ficha;
+    final inactiva = f.estado != 'ACTIVO';
+    final sub = f.nombreCientifico?.isNotEmpty == true
+        ? f.nombreCientifico!
+        : (f.ingredienteActivo?.isNotEmpty == true ? f.ingredienteActivo! : (f.clasificacion ?? ''));
+    return Material(
+      color: inactiva ? AppColors.surfaceTonal : Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              FichaImagen(tipo: tipo, codigo: f.codigo, ancho: 64, alto: 64, radio: 12, cacheWidth: 192),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      f.nombreComun,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: inactiva ? AppColors.textMuted : AppColors.primary,
+                      ),
+                    ),
+                    if (sub.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.textMuted),
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (inactiva)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(color: AppColors.dangerSoft, borderRadius: BorderRadius.circular(8)),
+                            child: const Text('Eliminada',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.danger)),
+                          ),
+                        if (f.nivelImportancia != null && f.nivelImportancia!.isNotEmpty) NivelBadge(f.nivelImportancia!),
+                        if (tipo == TipoCatalogo.tratamiento && f.dosis?.isNotEmpty == true)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(color: tipo.colorSuave, borderRadius: BorderRadius.circular(8)),
+                            child: Text(f.dosis!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: tipo.color)),
+                          ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              _txt('Descripción', _descripcion, lineas: 3),
-              _txt('Síntomas', _sintomas, lineas: 3, hint: 'Uno por línea'),
-              _txt('Órganos afectados', _organos, lineas: 2, hint: 'Uno por línea'),
-              _txt('Condiciones favorables', _condiciones, lineas: 2, hint: 'Una por línea'),
-            ] else ...[
-              _txt('Ingrediente activo', _ingrediente),
-              _txt('Dosis', _dosis, hint: 'Ej. 1 L por 200 L de agua'),
-              _txt('Modo de uso', _modoUso, lineas: 3),
-              _txt('Descripción', _descripcion, lineas: 3),
-              const Text('Aplica para', style: TextStyle(fontWeight: FontWeight.w800)),
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, runSpacing: 4, children: [
-                for (final e in [..._enfermedades, ..._plagas])
-                  FilterChip(
-                    label: Text(e.nombreComun, style: const TextStyle(fontSize: 12)),
-                    avatar: Icon(e.tipo == 'PLAGA' ? Icons.bug_report_outlined : Icons.coronavirus_outlined, size: 16),
-                    selected: _relacionados.contains(e.id),
-                    onSelected: (s) => setState(() => s ? _relacionados.add(e.id) : _relacionados.remove(e.id)),
-                  ),
-              ]),
-              const SizedBox(height: 14),
+              const Icon(Icons.chevron_right, color: AppColors.textMuted),
             ],
-            const SizedBox(height: 6),
-            FilledButton(
-              onPressed: _guardando ? null : _guardar,
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-              child: _guardando
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Text('Guardar'),
-            ),
-          ],
+          ),
         ),
       ),
     );
