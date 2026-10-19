@@ -50,4 +50,22 @@ class AfectacionEnfermedad {
         nivelImportancia: json['nivelImportancia'],
         registradoPor: json['registradoPor'],
       );
+
+  Map<String, dynamic> toJson() => {
+        'tareaId': tareaId,
+        'registroId': registroId,
+        'loteId': loteId,
+        'plantaId': plantaId,
+        'codigoPlanta': codigoPlanta,
+        'enfermedadId': enfermedadId,
+        'enfermedad': enfermedad,
+        'fechaDeteccion': fechaDeteccion,
+        'observacion': observacion,
+        'estadoRegistro': estadoRegistro,
+        'codigoLote': codigoLote,
+        'nombreLote': nombreLote,
+        'nombreCientifico': nombreCientifico,
+        'nivelImportancia': nivelImportancia,
+        'registradoPor': registradoPor,
+      };
 }

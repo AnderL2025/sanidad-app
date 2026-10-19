@@ -40,6 +40,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
   @override
   void initState() {
     super.initState();
+    _service.cargarReinspeccion();
     _futureCatalogo = _service.obtenerCatalogoEnfermedades();
   }
 
@@ -99,7 +100,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
       return;
     }
 
-    final reciente = previas.any((f) => diasEntre(f, _fechaFormateada).abs() <= kDiasReinspeccion);
+    final reciente = previas.any((f) => diasEntre(f, _fechaFormateada).abs() <= diasReinspeccion);
     final seguro = reciente
         ? await confirmarAccion(
             context,

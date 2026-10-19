@@ -1,9 +1,9 @@
 import 'fecha.dart';
 
 /// Cada cuántos días se sugiere volver a inspeccionar una planta con una detección.
-/// Corresponde al monitoreo semanal de las buenas prácticas preventivas; el técnico
-/// responsable puede ajustarlo cambiando solo este valor.
-const int kDiasReinspeccion = 7;
+/// Lo define el docente/administrador en la app (se guarda en el servidor); este es el
+/// valor de arranque mientras no se haya podido consultar.
+int diasReinspeccion = 7;
 
 enum EstadoReinspeccion { vencida, hoy, alDia }
 
@@ -36,7 +36,7 @@ Reinspeccion? calcularReinspeccion(String? ultimaFecha) {
   if (f == null) return null;
   final hoy = DateTime.now();
   final hoyDia = DateTime(hoy.year, hoy.month, hoy.day);
-  final proxima = DateTime(f.year, f.month, f.day + kDiasReinspeccion);
+  final proxima = DateTime(f.year, f.month, f.day + diasReinspeccion);
   final restantes = proxima.difference(hoyDia).inDays;
   return Reinspeccion(
     ultima: ultimaFecha!,

@@ -27,7 +27,12 @@ class _SeguimientoPlantaScreenState extends State<SeguimientoPlantaScreen> {
   final _service = SanidadService();
   late Future<List<ItemHistorial>> _future = _cargar();
 
-  Future<List<ItemHistorial>> _cargar() async =>
+  Future<List<ItemHistorial>> _cargar() async {
+    await _service.cargarReinspeccion();
+    return _datos();
+  }
+
+  Future<List<ItemHistorial>> _datos() async =>
       ((await _service.obtenerEnfermedadesPorPlanta(widget.planta.id)).map(ItemHistorial.deServidor).toList())
         ..sort((a, b) => (b.fecha ?? '').compareTo(a.fecha ?? ''));
 
@@ -171,7 +176,7 @@ class _Reinspeccion extends StatelessWidget {
           Text('Última detección: ${fechaCorta(r.ultima)} (${haceCuanto(r.ultima)})', style: const TextStyle(fontSize: 13)),
           const SizedBox(height: 8),
           Text(
-            'Se sugiere volver a inspeccionar a los $kDiasReinspeccion días de la última detección (monitoreo semanal). La fecha real la define el técnico.',
+            'Se sugiere volver a inspeccionar a los $diasReinspeccion días de la última detección (valor definido por el docente). La fecha real la decide el técnico.',
             style: const TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.35),
           ),
         ]),

@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
+import '../services/api_client.dart';
+import '../services/auth_service.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
 import '../utils/orden.dart';
 import '../utils/seguimiento.dart';
+import '../widgets/dialogo_eliminar.dart';
 import '../widgets/nivel_badge.dart';
 import 'seguimiento_planta_screen.dart';
 
@@ -36,8 +39,71 @@ class _Fila {
 class _SeguimientoLoteScreenState extends State<SeguimientoLoteScreen> {
   final _service = SanidadService();
   late Future<_Datos> _future = _cargar();
+  bool _puedeEditar = false;
+
+  @override
+  void initState() {
+    super.initState();
+    AuthService.instance.obtenerUsuarioActual().then((u) {
+      if (mounted && u != null) setState(() => _puedeEditar = u.puedeEditarCatalogo);
+    });
+  }
+
+  /// Solo docente/administrador: define cada cuántos días se sugiere reinspeccionar.
+  Future<void> _definirDias() async {
+    final ctrl = TextEditingController(text: '$diasReinspeccion');
+    final nuevo = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.event_repeat, color: AppColors.primary, size: 32),
+        title: const Text('Días de reinspección', textAlign: TextAlign.center),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Se sugerirá reinspeccionar cada planta con registros pasados estos días desde su última detección. Aplica a toda la granja.',
+              style: TextStyle(fontSize: 13)),
+          const SizedBox(height: 12),
+          TextField(
+            controller: ctrl,
+            keyboardType: TextInputType.number,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Días (1 a 365)', border: OutlineInputBorder()),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () {
+              final d = int.tryParse(ctrl.text.trim());
+              if (d == null || d < 1 || d > 365) return;
+              Navigator.pop(ctx, d);
+            },
+            child: const Text('Continuar'),
+          ),
+        ],
+      ),
+    );
+    if (nuevo == null || nuevo == diasReinspeccion || !mounted) return;
+    final seguro = await confirmarAccion(
+      context,
+      titulo: '¿Seguro que deseas cambiar la reinspección?',
+      mensaje: 'Pasará de $diasReinspeccion a $nuevo días para toda la granja. Queda registrado en la auditoría.',
+      icono: Icons.event_repeat,
+    );
+    if (!seguro || !mounted) return;
+    final mensajero = ScaffoldMessenger.of(context);
+    try {
+      await _service.definirReinspeccion(nuevo);
+      if (!mounted) return;
+      mensajero.showSnackBar(SnackBar(content: Text('Reinspección cada $nuevo días.')));
+      setState(() {});
+    } on ApiException catch (e) {
+      mensajero.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      mensajero.showSnackBar(const SnackBar(content: Text('No se pudo guardar: sin conexión con el servidor.')));
+    }
+  }
 
   Future<_Datos> _cargar() async {
+    await _service.cargarReinspeccion();
     final r = await Future.wait([
       _service.obtenerPlantasPorLote(widget.lote.id),
       _service.obtenerEnfermedadesPorLote(widget.lote.id),
@@ -59,7 +125,12 @@ class _SeguimientoLoteScreenState extends State<SeguimientoLoteScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Seguimiento · ${widget.lote.nombreLote}')),
+      appBar: AppBar(
+        title: Text('Seguimiento · ${widget.lote.nombreLote}'),
+        actions: [
+          if (_puedeEditar) IconButton(tooltip: 'Días de reinspección', icon: const Icon(Icons.tune), onPressed: _definirDias),
+        ],
+      ),
       body: FutureBuilder<_Datos>(
         future: _future,
         builder: (context, snap) {
@@ -131,7 +202,7 @@ class _SeguimientoLoteScreenState extends State<SeguimientoLoteScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(2, 6, 2, 8),
           child: Text(
-            'Reinspección sugerida a los $kDiasReinspeccion días de la última detección.',
+            'Reinspección sugerida a los $diasReinspeccion días de la última detección.${_puedeEditar ? ' Puedes cambiarlo con el icono de ajustes.' : ' Lo define el docente.'}',
             style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
         ),

@@ -36,6 +36,7 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
   late Future<_Datos> _future = _cargar();
 
   Future<_Datos> _cargar() async {
+    await _service.cargarReinspeccion();
     final pend = (await _service.obtenerPendientes())
         .where((r) => r.plantaId == widget.planta.id)
         .map(ItemHistorial.dePendiente)

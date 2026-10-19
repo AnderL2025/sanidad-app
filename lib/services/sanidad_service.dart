@@ -1,6 +1,7 @@
 import '../models/condicion_ambiental.dart';
 import '../models/lote.dart';
 import '../utils/orden.dart';
+import '../utils/seguimiento.dart';
 import '../models/planta.dart';
 import '../models/enfermedad.dart';
 import '../models/afectacion_enfermedad.dart';
@@ -78,6 +79,23 @@ class SanidadService {
   }
 
   static bool _sincronizando = false;
+
+  /// Días de reinspección definidos por el docente/administrador. Sin red se mantiene el último valor.
+  Future<int> cargarReinspeccion() async {
+    try {
+      final r = await _client.get('/configuracion/reinspeccion') as Map<String, dynamic>;
+      final d = (r['dias'] as num?)?.toInt();
+      if (d != null && d > 0) diasReinspeccion = d;
+    } catch (_) {}
+    return diasReinspeccion;
+  }
+
+  /// Solo DOCENTE / ADMINISTRADOR (el servidor lo valida).
+  Future<int> definirReinspeccion(int dias) async {
+    final r = await _client.patch('/configuracion/reinspeccion', {'dias': dias}) as Map<String, dynamic>;
+    diasReinspeccion = (r['dias'] as num).toInt();
+    return diasReinspeccion;
+  }
 
   /// Fechas (YYYY-MM-DD) en que ya se registró [enfermedadId] en la planta: las del
   /// servidor (si hay conexión) y las pendientes de envío en este teléfono.
@@ -207,13 +225,35 @@ class SanidadService {
     }
   }
 
+  /// Registros de una planta. Con conexión se descargan y se guardan en SQLite; sin ella
+  /// se leen de la copia local (null si nunca se descargaron → se propaga el error de red).
   Future<List<AfectacionEnfermedad>> obtenerEnfermedadesPorPlanta(int plantaId) async {
-    final data = await _client.get('/plantas/$plantaId/enfermedades') as List<dynamic>;
-    return data.map((e) => AfectacionEnfermedad.fromJson(e)).toList();
+    try {
+      final data = await _client.get('/plantas/$plantaId/enfermedades', usarCache: false) as List<dynamic>;
+      final lista = data.map((e) => AfectacionEnfermedad.fromJson(e)).toList();
+      await AlmacenamientoLocal.instance.guardarRegistros(lista, plantaId: plantaId);
+      await AlmacenamientoLocal.instance.marcarDescargado(plantaId: plantaId);
+      return lista;
+    } catch (e) {
+      if (!ApiClient.esErrorDeRed(e)) rethrow;
+      final local = await AlmacenamientoLocal.instance.leerRegistros(plantaId: plantaId);
+      if (local == null) rethrow;
+      return local;
+    }
   }
 
   Future<List<AfectacionEnfermedad>> obtenerEnfermedadesPorLote(int loteId) async {
-    final data = await _client.get('/lotes/$loteId/enfermedades') as List<dynamic>;
-    return data.map((e) => AfectacionEnfermedad.fromJson(e)).toList();
+    try {
+      final data = await _client.get('/lotes/$loteId/enfermedades', usarCache: false) as List<dynamic>;
+      final lista = data.map((e) => AfectacionEnfermedad.fromJson(e)).toList();
+      await AlmacenamientoLocal.instance.guardarRegistros(lista, loteId: loteId);
+      await AlmacenamientoLocal.instance.marcarDescargado(loteId: loteId);
+      return lista;
+    } catch (e) {
+      if (!ApiClient.esErrorDeRed(e)) rethrow;
+      final local = await AlmacenamientoLocal.instance.leerRegistros(loteId: loteId);
+      if (local == null) rethrow;
+      return local;
+    }
   }
 }
