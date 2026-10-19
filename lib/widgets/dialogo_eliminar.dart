@@ -32,12 +32,12 @@ Future<bool> confirmarAccion(
   return r == true;
 }
 
-/// Confirma antes de eliminar una ficha del catálogo. La eliminación es definitiva.
+/// Confirma antes de eliminar una ficha del catálogo. En la BD queda INACTIVA (no se pierde).
 Future<bool> confirmarEliminar(BuildContext context, TipoCatalogo tipo, FichaCatalogo ficha) {
   return confirmarAccion(
     context,
     titulo: '¿Seguro que deseas eliminar ${tipo.conArticulo}?',
-    mensaje: '"${ficha.nombreComun}" se borrará de la base de datos. Esta acción no se puede deshacer.',
+    mensaje: '"${ficha.nombreComun}" dejará de verse en la aplicación (en la base de datos queda como inactiva). Esta acción no se puede deshacer desde la app.',
     confirmar: 'Sí, eliminar',
     icono: Icons.delete_outline,
     peligro: true,
