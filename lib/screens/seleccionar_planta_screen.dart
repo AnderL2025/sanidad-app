@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
+import '../services/cambios.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
@@ -20,6 +21,22 @@ class _SeleccionarPlantaScreenState extends State<SeleccionarPlantaScreen> {
   final _service = SanidadService();
   late Future<List<Planta>> _future = _service.obtenerPlantasPorLote(widget.lote.id);
   String _q = '';
+
+  @override
+  void initState() {
+    super.initState();
+    cambiosDeDatos.addListener(_alCambiarDatos);
+  }
+
+  @override
+  void dispose() {
+    cambiosDeDatos.removeListener(_alCambiarDatos);
+    super.dispose();
+  }
+
+  void _alCambiarDatos() {
+    if (mounted) _recargar();
+  }
 
   Future<void> _recargar() async {
     setState(() => _future = _service.obtenerPlantasPorLote(widget.lote.id));
@@ -206,8 +223,7 @@ class _TarjetaPlanta extends StatelessWidget {
                     style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                   ),
                 ),
-                if (tieneRegistros)
-                  TextButton(
+                TextButton(
                     onPressed: onHistorial,
                     style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
                     child: const Text('Ver historial'),

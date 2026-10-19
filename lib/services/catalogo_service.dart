@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import '../config/api_config.dart';
 import 'almacenamiento_local.dart';
+import 'cambios.dart';
 import 'package:http/http.dart' as http;
 import 'auth_service.dart';
 
@@ -122,7 +123,9 @@ class CatalogoService {
   /// Escrituras: sin red no se puede guardar (el catálogo vive en la BD del servidor).
   Future<T> _escribir<T>(Future<T> Function() fn) async {
     try {
-      return await fn();
+      final r = await fn();
+      avisarCambioDeDatos(); // contadores y listas se actualizan al instante
+      return r;
     } on CatalogoException {
       rethrow;
     } catch (_) {
@@ -186,7 +189,7 @@ class CatalogoService {
         return FichaCatalogo.fromJson(_procesar(r));
       });
 
-  /// Elimina la ficha de la base de datos (borrado definitivo).
+  /// Elimina la ficha: en la BD queda INACTIVA y deja de verse en la app.
   Future<void> eliminar(String ruta, int id) => _escribir(() async {
         final r = await http.delete(Uri.parse('$_base/$ruta/$id'), headers: await _headers()).timeout(_timeout);
         _procesar(r);

@@ -4,6 +4,7 @@ import '../models/condicion_ambiental.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
 import '../models/registro_pendiente.dart';
+import '../services/cambios.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
@@ -50,6 +51,22 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
       cond = await _service.obtenerCondiciones(widget.lote.id);
     } catch (_) {}
     return _Datos(res[0] as List<Planta>, res[1] as List<AfectacionEnfermedad>, pend, cond);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    cambiosDeDatos.addListener(_alCambiarDatos);
+  }
+
+  @override
+  void dispose() {
+    cambiosDeDatos.removeListener(_alCambiarDatos);
+    super.dispose();
+  }
+
+  void _alCambiarDatos() {
+    if (mounted) _recargar();
   }
 
   Future<void> _recargar() async {

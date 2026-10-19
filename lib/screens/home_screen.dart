@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'seleccionar_lote_screen.dart';
 import 'catalogo_fitosanitario_screen.dart';
 import '../widgets/catalogo_resumen_card.dart';
+import '../services/cambios.dart';
 import '../services/sanidad_service.dart';
 import 'pendientes_screen.dart';
 
@@ -23,6 +24,18 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _sincronizar(silencioso: true); // al abrir: intenta enviar lo guardado sin conexión
+    cambiosDeDatos.addListener(_recontarPendientes);
+  }
+
+  @override
+  void dispose() {
+    cambiosDeDatos.removeListener(_recontarPendientes);
+    super.dispose();
+  }
+
+  Future<void> _recontarPendientes() async {
+    final n = await _sanidad.contarPendientes();
+    if (mounted) setState(() => _pendientes = n);
   }
 
   Future<void> _sincronizar({bool silencioso = false}) async {

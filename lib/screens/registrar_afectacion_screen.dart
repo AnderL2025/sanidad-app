@@ -3,6 +3,7 @@ import '../widgets/dialogo_eliminar.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../utils/seguimiento.dart';
+import '../services/cambios.dart';
 import 'package:http/http.dart' as http;
 import '../models/lote.dart';
 import '../models/planta.dart';
@@ -132,6 +133,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
         codigoLote: widget.lote.codigoLote,
         codigoPlanta: widget.planta.codigoPlanta,
       );
+      avisarCambioDeDatos();
       if (!mounted) return;
       _mostrarExito(guardadoLocal: resultado == ResultadoRegistro.guardadoLocal);
     } on ApiException catch (e) {

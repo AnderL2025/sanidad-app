@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
+import '../services/cambios.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/agrupar_enfermedades.dart';
@@ -43,6 +44,22 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
         .toList();
     final srv = (await _service.obtenerEnfermedadesPorPlanta(widget.planta.id)).map(ItemHistorial.deServidor).toList();
     return _Datos(srv, pend);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    cambiosDeDatos.addListener(_alCambiarDatos);
+  }
+
+  @override
+  void dispose() {
+    cambiosDeDatos.removeListener(_alCambiarDatos);
+    super.dispose();
+  }
+
+  void _alCambiarDatos() {
+    if (mounted) _recargar();
   }
 
   Future<void> _recargar() async {

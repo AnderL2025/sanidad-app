@@ -1,6 +1,7 @@
 import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import '../screens/catalogo_fitosanitario_screen.dart';
+import '../services/cambios.dart';
 import '../services/catalogo_service.dart';
 
 /// Tarjeta "Catálogo fitosanitario" del Inicio. Los números salen de la BD
@@ -21,6 +22,17 @@ class _CatalogoResumenCardState extends State<CatalogoResumenCard> {
   void initState() {
     super.initState();
     _conteos = CatalogoService.instance.conteos();
+    cambiosDeDatos.addListener(_recontar);
+  }
+
+  @override
+  void dispose() {
+    cambiosDeDatos.removeListener(_recontar);
+    super.dispose();
+  }
+
+  void _recontar() {
+    if (mounted) setState(() => _conteos = CatalogoService.instance.conteos());
   }
 
   Future<void> _explorar() async {

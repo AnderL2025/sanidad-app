@@ -1,5 +1,6 @@
 import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import '../services/cambios.dart';
 import '../services/catalogo_service.dart';
 import 'catalogo_items_screen.dart';
 
@@ -20,6 +21,17 @@ class _CatalogoFitosanitarioScreenState extends State<CatalogoFitosanitarioScree
   void initState() {
     super.initState();
     _conteos = CatalogoService.instance.conteos();
+    cambiosDeDatos.addListener(_recontar);
+  }
+
+  @override
+  void dispose() {
+    cambiosDeDatos.removeListener(_recontar);
+    super.dispose();
+  }
+
+  void _recontar() {
+    if (mounted) setState(() => _conteos = CatalogoService.instance.conteos());
   }
 
   Future<void> _abrir(TipoCatalogo tipo) async {
