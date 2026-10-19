@@ -22,17 +22,25 @@ class ResumenSync {
 class SanidadService {
   final ApiClient _client = ApiClient();
 
-  Future<List<Lote>> obtenerLotes() async {
-    final data = await _client.get('/lotes');
-    final lista = data['data'] as List<dynamic>;
-    return lista.map((e) => Lote.fromJson(e)).toList();
+  /// Trae todas las páginas (el servidor entrega máx. 100 por página).
+  Future<List<dynamic>> _todas(String ruta) async {
+    final out = <dynamic>[];
+    var pagina = 1;
+    while (true) {
+      final r = await _client.get('$ruta?page=$pagina&limit=100');
+      final lista = (r['data'] as List<dynamic>);
+      out.addAll(lista);
+      final total = (r['total'] as num?)?.toInt() ?? out.length;
+      if (out.length >= total || lista.isEmpty || pagina >= 30) break;
+      pagina++;
+    }
+    return out;
   }
 
-  Future<List<Planta>> obtenerPlantasPorLote(int loteId) async {
-    final data = await _client.get('/lotes/$loteId/plantas');
-    final lista = data['data'] as List<dynamic>;
-    return lista.map((e) => Planta.fromJson(e)).toList();
-  }
+  Future<List<Lote>> obtenerLotes() async => (await _todas('/lotes')).map((e) => Lote.fromJson(e)).toList();
+
+  Future<List<Planta>> obtenerPlantasPorLote(int loteId) async =>
+      (await _todas('/lotes/$loteId/plantas')).map((e) => Planta.fromJson(e)).toList();
 
   Future<List<Enfermedad>> obtenerCatalogoEnfermedades() async {
     // Fuente única: la tabla del catálogo (la misma contra la que el backend valida).

@@ -9,6 +9,11 @@ class AfectacionEnfermedad {
   final String? fechaDeteccion;
   final String? observacion;
   final String estadoRegistro;
+  final String? codigoLote;
+  final String? nombreLote;
+  final String? nombreCientifico;
+  final String? nivelImportancia;
+  final String? registradoPor;
 
   AfectacionEnfermedad({
     required this.tareaId,
@@ -21,6 +26,11 @@ class AfectacionEnfermedad {
     required this.fechaDeteccion,
     required this.observacion,
     required this.estadoRegistro,
+    this.codigoLote,
+    this.nombreLote,
+    this.nombreCientifico,
+    this.nivelImportancia,
+    this.registradoPor,
   });
 
   factory AfectacionEnfermedad.fromJson(Map<String, dynamic> json) => AfectacionEnfermedad(
@@ -33,6 +43,11 @@ class AfectacionEnfermedad {
         enfermedad: json['enfermedad'],
         fechaDeteccion: json['fechaDeteccion'],
         observacion: json['observacion'],
-        estadoRegistro: json['estadoRegistro'],
+        estadoRegistro: json['estadoRegistro'] ?? 'REGISTRADO',
+        codigoLote: json['codigoLote'],
+        nombreLote: json['nombreLote'],
+        nombreCientifico: json['nombreCientifico'],
+        nivelImportancia: json['nivelImportancia'],
+        registradoPor: json['registradoPor'],
       );
 }

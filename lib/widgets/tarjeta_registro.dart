@@ -1,0 +1,197 @@
+import 'package:flutter/material.dart';
+import '../models/afectacion_enfermedad.dart';
+import '../models/registro_pendiente.dart';
+import '../theme/app_theme.dart';
+import '../utils/fecha.dart';
+import 'nivel_badge.dart';
+
+/// Un registro del historial: puede venir del servidor o estar pendiente de enviar.
+class ItemHistorial {
+  ItemHistorial({
+    required this.fecha,
+    required this.enfermedad,
+    this.cientifico,
+    this.nivel,
+    this.plantaId,
+    this.codigoPlanta,
+    this.codigoLote,
+    this.nombreLote,
+    this.observacion,
+    this.registradoPor,
+    this.estado = 'REGISTRADO',
+    this.pendiente = false,
+    this.errorPendiente,
+  });
+
+  final String? fecha; // YYYY-MM-DD
+  final String enfermedad;
+  final String? cientifico;
+  final String? nivel;
+  final int? plantaId;
+  final String? codigoPlanta;
+  final String? codigoLote;
+  final String? nombreLote;
+  final String? observacion;
+  final String? registradoPor;
+  final String estado; // REGISTRADO | VALIDADO
+  final bool pendiente; // guardado solo en este teléfono
+  final String? errorPendiente;
+
+  factory ItemHistorial.deServidor(AfectacionEnfermedad a) => ItemHistorial(
+        fecha: a.fechaDeteccion,
+        enfermedad: a.enfermedad ?? 'Enfermedad no identificada',
+        cientifico: a.nombreCientifico,
+        nivel: a.nivelImportancia,
+        plantaId: a.plantaId,
+        codigoPlanta: a.codigoPlanta,
+        codigoLote: a.codigoLote,
+        nombreLote: a.nombreLote,
+        observacion: a.observacion,
+        registradoPor: a.registradoPor,
+        estado: a.estadoRegistro,
+      );
+
+  factory ItemHistorial.dePendiente(RegistroPendiente r) => ItemHistorial(
+        fecha: r.fechaDeteccion,
+        enfermedad: r.enfermedadNombre,
+        plantaId: r.plantaId,
+        codigoPlanta: r.codigoPlanta,
+        codigoLote: r.codigoLote,
+        observacion: r.observacion,
+        pendiente: true,
+        errorPendiente: r.error,
+      );
+}
+
+/// Tarjeta de un registro del historial. Muestra toda la información disponible.
+class TarjetaRegistro extends StatelessWidget {
+  final ItemHistorial item;
+  final bool mostrarLote;
+  final VoidCallback? onTapPlanta;
+  const TarjetaRegistro({super.key, required this.item, this.mostrarLote = false, this.onTapPlanta});
+
+  @override
+  Widget build(BuildContext context) {
+    final i = item;
+    final (nivelFg, nivelBg) = i.nivel != null && i.nivel!.isNotEmpty ? NivelBadge.colores(i.nivel!) : (AppColors.danger, AppColors.dangerSoft);
+    return Container(
+      decoration: BoxDecoration(
+        color: i.pendiente ? const Color(0xFFFFFBEB) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: i.pendiente ? const Color(0xFFFCD34D) : AppColors.border),
+      ),
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Bloque de fecha
+          Container(
+            width: 54,
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: BoxDecoration(color: nivelBg, borderRadius: BorderRadius.circular(12)),
+            child: Column(
+              children: [
+                Text(mesCorto(i.fecha), style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: nivelFg, letterSpacing: 0.6)),
+                Text(diaDe(i.fecha), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: nivelFg, height: 1.1)),
+                Text(anioDe(i.fecha), style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: nivelFg)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(i.enfermedad, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: AppColors.primary)),
+                if (i.cientifico != null && i.cientifico!.isNotEmpty)
+                  Text(i.cientifico!, style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.textMuted)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    if (i.nivel != null && i.nivel!.isNotEmpty) NivelBadge(i.nivel!),
+                    if (i.codigoPlanta != null)
+                      _Chip(
+                        icono: Icons.local_florist_outlined,
+                        texto: 'Planta ${i.codigoPlanta}',
+                        onTap: onTapPlanta,
+                      ),
+                    if (mostrarLote && i.codigoLote != null)
+                      _Chip(icono: Icons.grass, texto: i.nombreLote != null ? '${i.nombreLote} · ${i.codigoLote}' : i.codigoLote!),
+                    _estado(),
+                  ],
+                ),
+                if (i.observacion != null && i.observacion!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(10)),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.notes_outlined, size: 16, color: AppColors.textMuted),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(i.observacion!.trim(), style: const TextStyle(fontSize: 13, height: 1.35))),
+                      ],
+                    ),
+                  ),
+                ],
+                if (i.errorPendiente != null) ...[
+                  const SizedBox(height: 8),
+                  Text('El servidor lo rechazó: ${i.errorPendiente}', style: const TextStyle(fontSize: 12, color: AppColors.danger)),
+                ],
+                if (i.registradoPor != null && i.registradoPor!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    const Icon(Icons.person_outline, size: 14, color: AppColors.textMuted),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text('Registrado por ${i.registradoPor}',
+                          style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+                    ),
+                  ]),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _estado() {
+    if (item.pendiente) {
+      return const _Chip(icono: Icons.cloud_upload_outlined, texto: 'Pendiente de enviar', fg: Color(0xFF92400E), bg: Color(0xFFFEF3C7));
+    }
+    if (item.estado == 'VALIDADO') {
+      return const _Chip(icono: Icons.verified_outlined, texto: 'Validado', fg: AppColors.secondaryDark, bg: AppColors.primarySoft);
+    }
+    return const _Chip(icono: Icons.check_circle_outline, texto: 'Registrado', fg: AppColors.primaryLight, bg: AppColors.primarySoft);
+  }
+}
+
+class _Chip extends StatelessWidget {
+  final IconData icono;
+  final String texto;
+  final Color fg;
+  final Color bg;
+  final VoidCallback? onTap;
+  const _Chip({required this.icono, required this.texto, this.fg = AppColors.textMuted, this.bg = AppColors.surfaceTonal, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final contenido = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icono, size: 13, color: fg),
+        const SizedBox(width: 4),
+        Flexible(child: Text(texto, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg))),
+        if (onTap != null) Icon(Icons.chevron_right, size: 14, color: fg),
+      ]),
+    );
+    return onTap == null ? contenido : InkWell(borderRadius: BorderRadius.circular(8), onTap: onTap, child: contenido);
+  }
+}
