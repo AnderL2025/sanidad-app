@@ -3,26 +3,43 @@ import '../models/tipo_catalogo.dart';
 import '../services/catalogo_service.dart';
 import '../theme/app_theme.dart';
 
-/// Confirma antes de eliminar una ficha del catálogo. Devuelve true si el usuario acepta.
-Future<bool> confirmarEliminar(BuildContext context, TipoCatalogo tipo, FichaCatalogo ficha) async {
+/// Pide confirmación antes de cualquier acción (guardar, crear, quitar, etc.).
+/// Devuelve true solo si el usuario acepta.
+Future<bool> confirmarAccion(
+  BuildContext context, {
+  required String titulo,
+  required String mensaje,
+  String confirmar = 'Sí, guardar',
+  IconData icono = Icons.help_outline,
+  bool peligro = false,
+}) async {
   final r = await showDialog<bool>(
     context: context,
     builder: (_) => AlertDialog(
-      icon: const Icon(Icons.delete_outline, color: AppColors.danger, size: 32),
-      title: Text('¿Eliminar ${tipo.conArticulo}?'),
-      content: Text(
-        '"${ficha.nombreComun}" dejará de mostrarse y de poder elegirse al registrar afectaciones.\n\n'
-        'Los registros históricos se conservan y podrás restaurarla cuando quieras.',
-      ),
+      icon: Icon(icono, color: peligro ? AppColors.danger : AppColors.primary, size: 32),
+      title: Text(titulo, textAlign: TextAlign.center),
+      content: Text(mensaje),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+          style: peligro ? FilledButton.styleFrom(backgroundColor: AppColors.danger) : null,
           onPressed: () => Navigator.pop(context, true),
-          child: const Text('Eliminar'),
+          child: Text(confirmar),
         ),
       ],
     ),
   );
   return r == true;
+}
+
+/// Confirma antes de eliminar una ficha del catálogo. La eliminación es definitiva.
+Future<bool> confirmarEliminar(BuildContext context, TipoCatalogo tipo, FichaCatalogo ficha) {
+  return confirmarAccion(
+    context,
+    titulo: '¿Seguro que deseas eliminar ${tipo.conArticulo}?',
+    mensaje: '"${ficha.nombreComun}" se borrará de la base de datos. Esta acción no se puede deshacer.',
+    confirmar: 'Sí, eliminar',
+    icono: Icons.delete_outline,
+    peligro: true,
+  );
 }

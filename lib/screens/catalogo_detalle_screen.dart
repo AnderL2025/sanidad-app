@@ -9,8 +9,8 @@ import '../widgets/nivel_badge.dart';
 import 'catalogo_form_screen.dart';
 
 /// Detalle de una ficha. Cualquier usuario puede ponerle una foto desde su galería
-/// (solo se guarda en su teléfono). Editar / Eliminar / Restaurar: solo DOCENTE y ADMIN.
-/// Al eliminar, la pantalla se cierra devolviendo la ficha eliminada (la lista ofrece "Deshacer").
+/// (solo se guarda en su teléfono). Editar / Eliminar: solo DOCENTE y ADMIN.
+/// Al eliminar (definitivo, con confirmación) la pantalla se cierra devolviendo la ficha eliminada.
 class CatalogoDetalleScreen extends StatefulWidget {
   final TipoCatalogo tipo;
   final FichaCatalogo ficha;
@@ -29,7 +29,6 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
 
   TipoCatalogo get _t => widget.tipo;
   bool get _esTratamiento => _t == TipoCatalogo.tratamiento;
-  bool get _inactiva => _f.estado != 'ACTIVO';
   bool get _tieneFoto => ImagenLocal.instance.rutaDe(_t.tipoApi, _f.codigo) != null;
 
   @override
@@ -76,6 +75,10 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
   }
 
   Future<void> _quitarFoto() async {
+    if (!await confirmarAccion(context,
+        titulo: '¿Quitar la foto?', mensaje: 'Se borrará de este teléfono.', confirmar: 'Sí, quitar', icono: Icons.hide_image_outlined, peligro: true)) {
+      return;
+    }
     await ImagenLocal.instance.quitar(_t.tipoApi, _f.codigo);
     if (mounted) setState(() {});
   }
@@ -98,24 +101,8 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
     if (!await confirmarEliminar(context, _t, _f)) return;
     setState(() => _ocupado = true);
     try {
-      await _svc.desactivar(_t.ruta, _f.id);
+      await _svc.eliminar(_t.ruta, _f.id);
       if (mounted) Navigator.pop(context, _f);
-    } catch (e) {
-      if (mounted) setState(() => _ocupado = false);
-      _aviso(e.toString());
-    }
-  }
-
-  Future<void> _restaurar() async {
-    setState(() => _ocupado = true);
-    try {
-      final r = await _svc.restaurar(_t.ruta, _f.id);
-      if (!mounted) return;
-      setState(() {
-        _f = r;
-        _ocupado = false;
-      });
-      _aviso('Restaurada');
     } catch (e) {
       if (mounted) setState(() => _ocupado = false);
       _aviso(e.toString());
@@ -146,7 +133,6 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
                     _etiquetas(),
-                    if (_inactiva && widget.puedeEditar) _bannerEliminada(),
                     if (f.nombreCientifico?.isNotEmpty == true)
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
@@ -187,18 +173,12 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
         decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: AppColors.border))),
         child: Row(children: [
           Expanded(
-            child: _inactiva
-                ? OutlinedButton.icon(
-                    onPressed: _ocupado ? null : _restaurar,
-                    icon: const Icon(Icons.restore),
-                    label: const Text('Restaurar'),
-                  )
-                : OutlinedButton.icon(
-                    onPressed: _ocupado ? null : _eliminar,
-                    style: OutlinedButton.styleFrom(foregroundColor: AppColors.danger, side: const BorderSide(color: AppColors.danger)),
-                    icon: const Icon(Icons.delete_outline),
-                    label: const Text('Eliminar'),
-                  ),
+            child: OutlinedButton.icon(
+              onPressed: _ocupado ? null : _eliminar,
+              style: OutlinedButton.styleFrom(foregroundColor: AppColors.danger, side: const BorderSide(color: AppColors.danger)),
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Eliminar'),
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -222,10 +202,8 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
       actions: [
         if (widget.puedeEditar)
           IconButton(tooltip: 'Editar', icon: const Icon(Icons.edit_outlined), onPressed: _editar),
-        if (widget.puedeEditar && !_inactiva)
+        if (widget.puedeEditar)
           IconButton(tooltip: 'Eliminar', icon: const Icon(Icons.delete_outline), onPressed: _eliminar),
-        if (widget.puedeEditar && _inactiva)
-          IconButton(tooltip: 'Restaurar', icon: const Icon(Icons.restore), onPressed: _restaurar),
         PopupMenuButton<String>(
           tooltip: 'Foto',
           onSelected: (v) {
@@ -234,12 +212,6 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
                 _elegirFoto();
               case 'quitar_foto':
                 _quitarFoto();
-              case 'editar':
-                _editar();
-              case 'eliminar':
-                _eliminar();
-              case 'restaurar':
-                _restaurar();
             }
           },
           itemBuilder: (_) => [
@@ -318,20 +290,6 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
             child: Text(f.clasificacion!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
           ),
       ],
-    );
-  }
-
-  Widget _bannerEliminada() {
-    return Container(
-      margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: AppColors.dangerSoft, borderRadius: BorderRadius.circular(12)),
-      child: Row(children: [
-        const Icon(Icons.delete_outline, color: AppColors.danger),
-        const SizedBox(width: 10),
-        const Expanded(child: Text('Esta ficha está eliminada y no se muestra a los usuarios.', style: TextStyle(color: AppColors.danger, fontSize: 13))),
-        TextButton(onPressed: _restaurar, child: const Text('Restaurar')),
-      ]),
     );
   }
 

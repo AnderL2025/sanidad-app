@@ -1,4 +1,5 @@
 import '../theme/app_theme.dart';
+import '../widgets/dialogo_eliminar.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -71,6 +72,14 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
       return;
     }
     if (!_formKey.currentState!.validate()) return;
+
+    final seguro = await confirmarAccion(
+      context,
+      titulo: '¿Seguro que deseas guardar el registro?',
+      mensaje: 'Se registrará "${_enfermedadSeleccionada!.nombreComun}" en la planta ${widget.planta.codigoPlanta}.',
+      icono: Icons.save_outlined,
+    );
+    if (!seguro || !mounted) return;
 
     setState(() {
       _enviando = true;

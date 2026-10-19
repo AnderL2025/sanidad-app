@@ -4,6 +4,7 @@ import '../models/tipo_catalogo.dart';
 import '../services/catalogo_service.dart';
 import '../services/imagen_local.dart';
 import '../theme/app_theme.dart';
+import '../widgets/dialogo_eliminar.dart';
 import '../widgets/ficha_imagen.dart';
 
 const _niveles = ['Bajo', 'Medio', 'Medio - Alto', 'Alto', 'Muy alto'];
@@ -119,6 +120,16 @@ class _CatalogoFormScreenState extends State<CatalogoFormScreen> {
       return;
     }
     FocusScope.of(context).unfocus();
+    final nombre = _nombre.text.trim();
+    final seguro = await confirmarAccion(
+      context,
+      titulo: _editando ? '¿Seguro que deseas guardar los cambios?' : '¿Seguro que deseas guardar ${widget.tipo.conArticulo}?',
+      mensaje: _editando
+          ? 'Se actualizará "$nombre" en la base de datos.'
+          : 'Se agregará "$nombre" a la base de datos.',
+      icono: Icons.save_outlined,
+    );
+    if (!seguro || !mounted) return;
     setState(() => _guardando = true);
 
     // En edición se envían todos los campos (vacío = borrar el dato).

@@ -186,18 +186,10 @@ class CatalogoService {
         return FichaCatalogo.fromJson(_procesar(r));
       });
 
-  /// "Eliminar": la ficha deja de mostrarse y de poder elegirse, pero se conserva
-  /// (los registros históricos siguen mostrando su nombre) y se puede restaurar.
-  Future<void> desactivar(String ruta, int id) => _escribir(() async {
+  /// Elimina la ficha de la base de datos (borrado definitivo).
+  Future<void> eliminar(String ruta, int id) => _escribir(() async {
         final r = await http.delete(Uri.parse('$_base/$ruta/$id'), headers: await _headers()).timeout(_timeout);
         _procesar(r);
-      });
-
-  Future<FichaCatalogo> restaurar(String ruta, int id) => _escribir(() async {
-        final r = await http
-            .post(Uri.parse('$_base/$ruta/$id/restaurar'), headers: await _headers())
-            .timeout(_timeout);
-        return FichaCatalogo.fromJson(_procesar(r));
       });
 
   /// Tratamientos que aplican a una enfermedad o plaga.

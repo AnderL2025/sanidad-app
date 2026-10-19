@@ -50,7 +50,6 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
   String? _error;
   bool _puedeEditar = false;
   bool _permisoListo = false;
-  bool _verEliminados = false;
   String _nivel = 'Todos';
   String _q = '';
 
@@ -86,7 +85,7 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
   Future<void> _cargar() async {
     final ruta = widget.tipo.ruta;
     if (_items == null) {
-      final guardado = await _svc.listarDeCache(ruta, inactivos: _verEliminados);
+      final guardado = await _svc.listarDeCache(ruta);
       if (mounted && guardado != null && _items == null) setState(() => _items = guardado);
     }
     if (!mounted) return;
@@ -95,7 +94,7 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
       _error = null;
     });
     try {
-      final r = await _svc.listarConEstado(ruta, inactivos: _verEliminados);
+      final r = await _svc.listarConEstado(ruta);
       if (!mounted) return;
       setState(() {
         _items = r.items;
@@ -110,14 +109,6 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
         _actualizando = false;
       });
     }
-  }
-
-  void _alternarEliminados() {
-    setState(() {
-      _verEliminados = !_verEliminados;
-      _items = null;
-    });
-    _cargar();
   }
 
   Future<void> _nuevo() async {
@@ -140,7 +131,7 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
     );
     if (!mounted) return;
     _cargar();
-    if (eliminada != null) _avisoEliminada(eliminada);
+    if (eliminada != null) _mensaje('"${eliminada.nombreComun}" eliminada');
   }
 
   Future<void> _editar(FichaCatalogo f) async {
@@ -157,43 +148,13 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
   Future<void> _eliminar(FichaCatalogo f) async {
     if (!await confirmarEliminar(context, widget.tipo, f)) return;
     try {
-      await _svc.desactivar(widget.tipo.ruta, f.id);
+      await _svc.eliminar(widget.tipo.ruta, f.id);
       if (!mounted) return;
       _cargar();
-      _avisoEliminada(f);
+      _mensaje('"${f.nombreComun}" eliminada');
     } catch (e) {
       _mensaje(e.toString());
     }
-  }
-
-  Future<void> _restaurar(FichaCatalogo f) async {
-    try {
-      await _svc.restaurar(widget.tipo.ruta, f.id);
-      if (!mounted) return;
-      _mensaje('"${f.nombreComun}" restaurada');
-      _cargar();
-    } catch (e) {
-      _mensaje(e.toString());
-    }
-  }
-
-  void _avisoEliminada(FichaCatalogo f) {
-    final m = ScaffoldMessenger.of(context);
-    m.hideCurrentSnackBar();
-    m.showSnackBar(SnackBar(
-      content: Text('"${f.nombreComun}" eliminada'),
-      action: SnackBarAction(
-        label: 'Deshacer',
-        onPressed: () async {
-          try {
-            await _svc.restaurar(widget.tipo.ruta, f.id);
-            if (mounted) _cargar();
-          } catch (e) {
-            _mensaje(e.toString());
-          }
-        },
-      ),
-    ));
   }
 
   void _mensaje(String texto) {
@@ -224,14 +185,6 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(t.titulo),
-        actions: [
-          if (_puedeEditar)
-            IconButton(
-              tooltip: _verEliminados ? 'Ocultar eliminadas' : 'Ver eliminadas',
-              icon: Icon(_verEliminados ? Icons.visibility : Icons.visibility_off_outlined),
-              onPressed: _alternarEliminados,
-            ),
-        ],
       ),
       floatingActionButton: _puedeEditar
           ? FloatingActionButton.extended(
@@ -360,7 +313,6 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
           onTap: () => _abrirDetalle(lista[i]),
           onEditar: () => _editar(lista[i]),
           onEliminar: () => _eliminar(lista[i]),
-          onRestaurar: () => _restaurar(lista[i]),
         ),
       ),
     );
@@ -420,7 +372,6 @@ class _FichaCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onEditar;
   final VoidCallback onEliminar;
-  final VoidCallback onRestaurar;
   const _FichaCard({
     required this.tipo,
     required this.ficha,
@@ -428,18 +379,16 @@ class _FichaCard extends StatelessWidget {
     required this.onTap,
     required this.onEditar,
     required this.onEliminar,
-    required this.onRestaurar,
   });
 
   @override
   Widget build(BuildContext context) {
     final f = ficha;
-    final inactiva = f.estado != 'ACTIVO';
     final sub = f.nombreCientifico?.isNotEmpty == true
         ? f.nombreCientifico!
         : (f.ingredienteActivo?.isNotEmpty == true ? f.ingredienteActivo! : (f.clasificacion ?? ''));
     return Material(
-      color: inactiva ? AppColors.surfaceTonal : Colors.white,
+      color: Colors.white,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
@@ -465,7 +414,7 @@ class _FichaCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
-                        color: inactiva ? AppColors.textMuted : AppColors.primary,
+                        color: AppColors.primary,
                       ),
                     ),
                     if (sub.isNotEmpty) ...[
@@ -482,13 +431,6 @@ class _FichaCard extends StatelessWidget {
                       spacing: 6,
                       runSpacing: 4,
                       children: [
-                        if (inactiva)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(color: AppColors.dangerSoft, borderRadius: BorderRadius.circular(8)),
-                            child: const Text('Eliminada',
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.danger)),
-                          ),
                         if (f.nivelImportancia != null && f.nivelImportancia!.isNotEmpty) NivelBadge(f.nivelImportancia!),
                         if (tipo == TipoCatalogo.tratamiento && f.dosis?.isNotEmpty == true)
                           Container(
@@ -511,28 +453,21 @@ class _FichaCard extends StatelessWidget {
                   onSelected: (v) {
                     if (v == 'editar') onEditar();
                     if (v == 'eliminar') onEliminar();
-                    if (v == 'restaurar') onRestaurar();
                   },
                   itemBuilder: (_) => [
                     const PopupMenuItem(
                       value: 'editar',
                       child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.edit_outlined), title: Text('Editar')),
                     ),
-                    if (inactiva)
-                      const PopupMenuItem(
-                        value: 'restaurar',
-                        child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.restore), title: Text('Restaurar')),
-                      )
-                    else
-                      const PopupMenuItem(
-                        value: 'eliminar',
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.delete_outline, color: AppColors.danger),
-                          title: Text('Eliminar', style: TextStyle(color: AppColors.danger)),
-                        ),
+                    const PopupMenuItem(
+                      value: 'eliminar',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.delete_outline, color: AppColors.danger),
+                        title: Text('Eliminar', style: TextStyle(color: AppColors.danger)),
                       ),
+                    ),
                   ],
                 )
               else
