@@ -4,7 +4,7 @@ import '../models/planta.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
-import 'historial_planta_screen.dart';
+import 'planta_detalle_screen.dart';
 import 'registrar_afectacion_screen.dart';
 
 /// Paso 2 del registro: elegir la planta afectada dentro del lote.
@@ -118,11 +118,7 @@ class _SeleccionarPlantaScreenState extends State<SeleccionarPlantaScreen> {
                                 onHistorial: () => Navigator.push(
                                   context,
                                   MaterialPageRoute(
-                                    builder: (_) => HistorialPlantaScreen(
-                                      plantaId: visibles[i].id,
-                                      codigoPlanta: visibles[i].codigoPlanta,
-                                      nombreLote: widget.lote.nombreLote,
-                                    ),
+                                    builder: (_) => PlantaDetalleScreen(planta: visibles[i], lote: widget.lote),
                                   ),
                                 ),
                               ),

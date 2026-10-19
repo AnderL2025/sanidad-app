@@ -4,6 +4,7 @@ import '../services/auth_service.dart';
 import '../services/catalogo_service.dart';
 import '../services/imagen_local.dart';
 import '../theme/app_theme.dart';
+import '../utils/orden.dart';
 import '../widgets/dialogo_eliminar.dart';
 import '../widgets/ficha_imagen.dart';
 import '../widgets/nivel_badge.dart';
@@ -171,7 +172,12 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
       if (q.isEmpty) return true;
       final texto = _normalizar('${f.nombreComun} ${f.nombreCientifico ?? ''} ${f.clasificacion ?? ''} ${f.ingredienteActivo ?? ''}');
       return texto.contains(q);
-    }).toList();
+    }).toList()
+      // Prioridad: Muy alto, Alto, Medio - Alto, Medio, Bajo; a igual nivel, por nombre.
+      ..sort((a, b) {
+        final c = rangoNivel(a.nivelImportancia).compareTo(rangoNivel(b.nivelImportancia));
+        return c != 0 ? c : a.nombreComun.toLowerCase().compareTo(b.nombreComun.toLowerCase());
+      });
   }
 
   List<String> _nivelesPresentes() {

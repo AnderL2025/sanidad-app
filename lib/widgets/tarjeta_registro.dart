@@ -10,6 +10,7 @@ class ItemHistorial {
   ItemHistorial({
     required this.fecha,
     required this.enfermedad,
+    this.codigo,
     this.cientifico,
     this.nivel,
     this.plantaId,
@@ -25,6 +26,7 @@ class ItemHistorial {
 
   final String? fecha; // YYYY-MM-DD
   final String enfermedad;
+  final String? codigo; // código de la ficha del catálogo
   final String? cientifico;
   final String? nivel;
   final int? plantaId;
@@ -40,6 +42,7 @@ class ItemHistorial {
   factory ItemHistorial.deServidor(AfectacionEnfermedad a) => ItemHistorial(
         fecha: a.fechaDeteccion,
         enfermedad: a.enfermedad ?? 'Enfermedad no identificada',
+        codigo: a.enfermedadId,
         cientifico: a.nombreCientifico,
         nivel: a.nivelImportancia,
         plantaId: a.plantaId,
@@ -54,6 +57,7 @@ class ItemHistorial {
   factory ItemHistorial.dePendiente(RegistroPendiente r) => ItemHistorial(
         fecha: r.fechaDeteccion,
         enfermedad: r.enfermedadNombre,
+        codigo: r.enfermedadId,
         plantaId: r.plantaId,
         codigoPlanta: r.codigoPlanta,
         codigoLote: r.codigoLote,
@@ -67,8 +71,17 @@ class ItemHistorial {
 class TarjetaRegistro extends StatelessWidget {
   final ItemHistorial item;
   final bool mostrarLote;
+  final bool mostrarPlanta;
+  final bool mostrarTitulo; // false: no repite el nombre de la enfermedad (ya está en la cabecera)
   final VoidCallback? onTapPlanta;
-  const TarjetaRegistro({super.key, required this.item, this.mostrarLote = false, this.onTapPlanta});
+  const TarjetaRegistro({
+    super.key,
+    required this.item,
+    this.mostrarLote = false,
+    this.mostrarPlanta = true,
+    this.mostrarTitulo = true,
+    this.onTapPlanta,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -102,16 +115,18 @@ class TarjetaRegistro extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(i.enfermedad, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: AppColors.primary)),
-                if (i.cientifico != null && i.cientifico!.isNotEmpty)
-                  Text(i.cientifico!, style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.textMuted)),
-                const SizedBox(height: 8),
+                if (mostrarTitulo) ...[
+                  Text(i.enfermedad, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: AppColors.primary)),
+                  if (i.cientifico != null && i.cientifico!.isNotEmpty)
+                    Text(i.cientifico!, style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.textMuted)),
+                  const SizedBox(height: 8),
+                ],
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    if (i.nivel != null && i.nivel!.isNotEmpty) NivelBadge(i.nivel!),
-                    if (i.codigoPlanta != null)
+                    if (mostrarTitulo && i.nivel != null && i.nivel!.isNotEmpty) NivelBadge(i.nivel!),
+                    if (mostrarPlanta && i.codigoPlanta != null)
                       _Chip(
                         icono: Icons.local_florist_outlined,
                         texto: 'Planta ${i.codigoPlanta}',

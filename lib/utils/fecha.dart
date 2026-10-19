@@ -54,3 +54,35 @@ String haceCuanto(String? iso) {
   final a = dias ~/ 365;
   return a == 1 ? 'hace 1 año' : 'hace $a años';
 }
+
+/// "17 oct 2026" a partir de un DateTime.
+String fechaCortaDt(DateTime f) => '${f.day} ${_mesesCortos[f.month - 1]} ${f.year}';
+
+/// Edad aproximada desde una fecha: "1 año 9 meses", "5 meses", "12 días".
+String edadDesde(String? iso) {
+  final f = parseFecha(iso);
+  if (f == null) return '';
+  final hoy = DateTime.now();
+  var meses = (hoy.year - f.year) * 12 + hoy.month - f.month;
+  if (hoy.day < f.day) meses--;
+  if (meses < 1) {
+    final d = hoy.difference(f).inDays;
+    return d <= 0 ? 'recién sembrada' : '$d ${d == 1 ? 'día' : 'días'}';
+  }
+  final a = meses ~/ 12;
+  final m = meses % 12;
+  final partes = <String>[
+    if (a > 0) '$a ${a == 1 ? 'año' : 'años'}',
+    if (m > 0) '$m ${m == 1 ? 'mes' : 'meses'}',
+  ];
+  return partes.join(' ');
+}
+
+/// Días enteros desde la fecha hasta hoy (0 si es hoy o futura).
+int diasDesde(String? iso) {
+  final f = parseFecha(iso);
+  if (f == null) return 0;
+  final hoy = DateTime.now();
+  final d = DateTime(hoy.year, hoy.month, hoy.day).difference(f).inDays;
+  return d < 0 ? 0 : d;
+}

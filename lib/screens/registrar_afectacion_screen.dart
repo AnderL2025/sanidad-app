@@ -182,7 +182,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
                     items: catalogo
                         .map((e) => DropdownMenuItem(
                               value: e,
-                              child: Text(e.nombreComun, overflow: TextOverflow.ellipsis),
+                              child: Text(e.nivelImportancia.isEmpty ? e.nombreComun : '${e.nombreComun} · ${e.nivelImportancia}', overflow: TextOverflow.ellipsis),
                             ))
                         .toList(),
                     onChanged: (v) => setState(() {

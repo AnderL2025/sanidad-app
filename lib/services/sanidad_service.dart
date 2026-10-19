@@ -1,4 +1,6 @@
+import '../models/condicion_ambiental.dart';
 import '../models/lote.dart';
+import '../utils/orden.dart';
 import '../models/planta.dart';
 import '../models/enfermedad.dart';
 import '../models/afectacion_enfermedad.dart';
@@ -37,10 +39,23 @@ class SanidadService {
     return out;
   }
 
-  Future<List<Lote>> obtenerLotes() async => (await _todas('/lotes')).map((e) => Lote.fromJson(e)).toList();
+  Future<List<Lote>> obtenerLotes() async {
+    final l = (await _todas('/lotes')).map((e) => Lote.fromJson(e)).toList();
+    l.sort((a, b) => compararNatural(a.codigoLote, b.codigoLote));
+    return l;
+  }
 
-  Future<List<Planta>> obtenerPlantasPorLote(int loteId) async =>
-      (await _todas('/lotes/$loteId/plantas')).map((e) => Planta.fromJson(e)).toList();
+  Future<List<Planta>> obtenerPlantasPorLote(int loteId) async {
+    final l = (await _todas('/lotes/$loteId/plantas')).map((e) => Planta.fromJson(e)).toList();
+    l.sort((a, b) => compararNatural(a.codigoPlanta, b.codigoPlanta));
+    return l;
+  }
+
+  /// Última lectura de cada sensor del lote (vacío si el lote no tiene sensores).
+  Future<List<CondicionAmbiental>> obtenerCondiciones(int loteId) async {
+    final data = await _client.get('/sensores/lote/$loteId/condiciones') as List<dynamic>;
+    return data.map((e) => CondicionAmbiental.fromJson(e as Map<String, dynamic>)).toList();
+  }
 
   Future<List<Enfermedad>> obtenerCatalogoEnfermedades() async {
     // Fuente única: la tabla del catálogo (la misma contra la que el backend valida).
@@ -54,7 +69,12 @@ class SanidadService {
         nombreCientifico: m['nombreCientifico']?.toString() ?? '',
         nivelImportancia: m['nivelImportancia']?.toString() ?? '',
       );
-    }).toList();
+    }).toList()
+      // Las más graves primero (Muy alto → Bajo) y, a igual nivel, por nombre.
+      ..sort((a, b) {
+        final c = rangoNivel(a.nivelImportancia).compareTo(rangoNivel(b.nivelImportancia));
+        return c != 0 ? c : a.nombreComun.toLowerCase().compareTo(b.nombreComun.toLowerCase());
+      });
   }
 
   static bool _sincronizando = false;
