@@ -79,6 +79,23 @@ class SanidadService {
 
   static bool _sincronizando = false;
 
+  /// Fechas (YYYY-MM-DD) en que ya se registró [enfermedadId] en la planta: las del
+  /// servidor (si hay conexión) y las pendientes de envío en este teléfono.
+  Future<List<String>> fechasRegistradas(int plantaId, String enfermedadId) async {
+    final fechas = <String>[];
+    try {
+      for (final a in await obtenerEnfermedadesPorPlanta(plantaId)) {
+        if (a.enfermedadId == enfermedadId && a.fechaDeteccion != null) fechas.add(a.fechaDeteccion!);
+      }
+    } catch (_) {
+      // Sin conexión: el servidor igualmente rechaza el duplicado al sincronizar.
+    }
+    for (final r in await obtenerPendientes()) {
+      if (r.plantaId == plantaId && r.enfermedadId == enfermedadId) fechas.add(r.fechaDeteccion);
+    }
+    return fechas;
+  }
+
   /// Registra la afectación. Si hay conexión se envía al servidor; si no la hay
   /// (sin red / tiempo agotado) se guarda en el dispositivo y se reenvía después.
   /// Los errores de validación del servidor (4xx) NO se guardan: se muestran.

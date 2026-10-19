@@ -2,6 +2,7 @@ import '../theme/app_theme.dart';
 import '../widgets/dialogo_eliminar.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../utils/seguimiento.dart';
 import 'package:http/http.dart' as http;
 import '../models/lote.dart';
 import '../models/planta.dart';
@@ -73,18 +74,51 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
     }
     if (!_formKey.currentState!.validate()) return;
 
-    final seguro = await confirmarAccion(
-      context,
-      titulo: '¿Seguro que deseas guardar el registro?',
-      mensaje: 'Se registrará "${_enfermedadSeleccionada!.nombreComun}" en la planta ${widget.planta.codigoPlanta}.',
-      icono: Icons.save_outlined,
-    );
-    if (!seguro || !mounted) return;
-
     setState(() {
       _enviando = true;
       _errorEnvio = null;
     });
+    final nombre = _enfermedadSeleccionada!.nombreComun;
+    final previas = await _service.fechasRegistradas(widget.planta.id, _enfermedadSeleccionada!.id);
+    if (!mounted) return;
+
+    if (previas.contains(_fechaFormateada)) {
+      setState(() => _enviando = false);
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.content_copy_outlined, color: AppColors.danger, size: 32),
+          title: const Text('Registro duplicado', textAlign: TextAlign.center),
+          content: Text(
+            'Ya existe un registro de "$nombre" en la planta ${widget.planta.codigoPlanta} con esa fecha. '
+            'Si fue otra detección, cambia la fecha; si es otra enfermedad, elígela en la lista.',
+          ),
+          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Entendido'))],
+        ),
+      );
+      return;
+    }
+
+    final reciente = previas.any((f) => diasEntre(f, _fechaFormateada).abs() <= kDiasReinspeccion);
+    final seguro = reciente
+        ? await confirmarAccion(
+            context,
+            titulo: '¿Es una nueva detección?',
+            mensaje: '"$nombre" ya se registró en la planta ${widget.planta.codigoPlanta} hace pocos días. '
+                'Guárdalo solo si es una nueva detección de la enfermedad (reaparición).',
+            confirmar: 'Sí, es nueva',
+            icono: Icons.event_repeat,
+          )
+        : await confirmarAccion(
+            context,
+            titulo: '¿Seguro que deseas guardar el registro?',
+            mensaje: 'Se registrará "$nombre" en la planta ${widget.planta.codigoPlanta}.',
+            icono: Icons.save_outlined,
+          );
+    if (!seguro || !mounted) {
+      if (mounted) setState(() => _enviando = false);
+      return;
+    }
 
     try {
       final resultado = await _service.registrarAfectacion(

@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import '../models/lote.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
-import '../utils/fecha.dart';
 import 'historial_lote_screen.dart';
+import 'seguimiento_lote_screen.dart';
 import 'seleccionar_planta_screen.dart';
 
 /// Pantalla compartida: según [modo], al tocar un lote va al siguiente
 /// paso del registro o al historial de ese lote.
-enum ModoSeleccionLote { registrar, historial }
+enum ModoSeleccionLote { registrar, historial, seguimiento }
 
 class SeleccionarLoteScreen extends StatefulWidget {
   final ModoSeleccionLote modo;
@@ -23,13 +23,42 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
   late Future<List<Lote>> _future = _service.obtenerLotes();
   String _q = '';
 
-  bool get _registrar => widget.modo == ModoSeleccionLote.registrar;
+  String get _titulo {
+    switch (widget.modo) {
+      case ModoSeleccionLote.registrar:
+        return 'Registrar afectación';
+      case ModoSeleccionLote.historial:
+        return 'Historial de registros';
+      case ModoSeleccionLote.seguimiento:
+        return 'Seguimiento';
+    }
+  }
+
+  String get _ayuda {
+    switch (widget.modo) {
+      case ModoSeleccionLote.registrar:
+        return 'Paso 1 de 3 · Elige el lote donde está la planta afectada';
+      case ModoSeleccionLote.historial:
+        return 'Elige un lote para ver su historial fitosanitario';
+      case ModoSeleccionLote.seguimiento:
+        return 'Elige un lote para ver qué plantas necesitan seguimiento';
+    }
+  }
 
   void _onLoteTap(Lote lote) {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => _registrar ? SeleccionarPlantaScreen(lote: lote) : HistorialLoteScreen(lote: lote),
+        builder: (_) {
+          switch (widget.modo) {
+            case ModoSeleccionLote.registrar:
+              return SeleccionarPlantaScreen(lote: lote);
+            case ModoSeleccionLote.historial:
+              return HistorialLoteScreen(lote: lote);
+            case ModoSeleccionLote.seguimiento:
+              return SeguimientoLoteScreen(lote: lote);
+          }
+        },
       ),
     );
   }
@@ -44,7 +73,7 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(_registrar ? 'Registrar afectación' : 'Historial de registros')),
+      appBar: AppBar(title: Text(_titulo)),
       body: FutureBuilder<List<Lote>>(
         future: _future,
         builder: (context, snap) {
@@ -60,9 +89,7 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
               : lotes.where((l) => '${l.nombreLote} ${l.codigoLote} ${l.ubicacion ?? ''}'.toLowerCase().contains(q)).toList();
           return Column(
             children: [
-              _Encabezado(
-                texto: _registrar ? 'Paso 1 de 3 · Elige el lote donde está la planta afectada' : 'Elige un lote para ver su historial fitosanitario',
-              ),
+              _Encabezado(texto: _ayuda),
               if (lotes.length > 5)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -81,7 +108,7 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
                           padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
                           itemCount: visibles.length,
                           separatorBuilder: (_, __) => const SizedBox(height: 10),
-                          itemBuilder: (_, i) => _TarjetaLote(lote: visibles[i], historial: !_registrar, onTap: () => _onLoteTap(visibles[i])),
+                          itemBuilder: (_, i) => _TarjetaLote(lote: visibles[i], onTap: () => _onLoteTap(visibles[i])),
                         ),
                 ),
               ),
@@ -95,9 +122,8 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
 
 class _TarjetaLote extends StatelessWidget {
   final Lote lote;
-  final bool historial;
   final VoidCallback onTap;
-  const _TarjetaLote({required this.lote, required this.historial, required this.onTap});
+  const _TarjetaLote({required this.lote, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -146,41 +172,12 @@ class _TarjetaLote extends StatelessWidget {
                 else
                   const Icon(Icons.chevron_right, color: AppColors.textMuted),
               ]),
-              const SizedBox(height: 12),
-              Wrap(spacing: 8, runSpacing: 6, children: [
-                _Dato(Icons.local_florist_outlined, '${lote.totalPlantas} ${lote.totalPlantas == 1 ? 'planta' : 'plantas'}'),
-                if (lote.plantasEnfermas > 0)
-                  _Dato(Icons.warning_amber_rounded, '${lote.plantasEnfermas} ${lote.plantasEnfermas == 1 ? 'enferma' : 'enfermas'}',
-                      fg: AppColors.danger, bg: AppColors.dangerSoft),
-                if (historial || lote.totalRegistros > 0)
-                  _Dato(Icons.fact_check_outlined, '${lote.totalRegistros} ${lote.totalRegistros == 1 ? 'registro' : 'registros'}'),
-                if (lote.ultimoRegistro != null) _Dato(Icons.event_outlined, 'Último ${haceCuanto(lote.ultimoRegistro)}'),
-              ]),
             ],
           ),
         ),
       ),
     );
   }
-}
-
-class _Dato extends StatelessWidget {
-  final IconData icono;
-  final String texto;
-  final Color fg;
-  final Color bg;
-  const _Dato(this.icono, this.texto, {this.fg = AppColors.primaryLight, this.bg = AppColors.primarySoft});
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icono, size: 13, color: fg),
-          const SizedBox(width: 4),
-          Text(texto, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: fg)),
-        ]),
-      );
 }
 
 class _Encabezado extends StatelessWidget {

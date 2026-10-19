@@ -204,11 +204,11 @@ class _HomeScreenState extends State<HomeScreen> {
       case 0:
         setState(() => _selectedTab = 0);
         break;
-      case 1: // Seguimiento: reutiliza el flujo de historial por lote/planta
+      case 1: // Seguimiento: plantas con reinspección pendiente, por lote
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => const SeleccionarLoteScreen(modo: ModoSeleccionLote.historial),
+            builder: (_) => const SeleccionarLoteScreen(modo: ModoSeleccionLote.seguimiento),
           ),
         );
         break;

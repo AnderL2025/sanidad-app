@@ -13,7 +13,7 @@ import '../widgets/nivel_badge.dart';
 import '../widgets/seccion_info.dart';
 import 'planta_detalle_screen.dart';
 
-/// Historial de un lote: panel resumen (plantas, afectadas, última registrada) y la
+/// Historial de un lote: panel resumen (plantas, con registros, última registrada) y la
 /// lista de plantas en orden. La enfermedad se ve al entrar a cada planta.
 class HistorialLoteScreen extends StatefulWidget {
   final Lote lote;
@@ -232,13 +232,13 @@ class _Panel extends StatelessWidget {
           const SizedBox(height: 12),
           Row(children: [
             _Cifra('$totalPlantas', totalPlantas == 1 ? 'Planta' : 'Plantas'),
-            _Cifra('${afectadas.length}', afectadas.length == 1 ? 'Afectada' : 'Afectadas'),
+            _Cifra('${afectadas.length}', 'Con registros'),
             _Cifra('${totalPlantas - afectadas.length}', 'Sin registros'),
           ]),
           const SizedBox(height: 14),
           Divider(color: Colors.white.withAlpha(60), height: 1),
           const SizedBox(height: 12),
-          Text('PLANTAS AFECTADAS', style: TextStyle(color: Colors.white.withAlpha(200), fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+          Text('PLANTAS CON REGISTROS', style: TextStyle(color: Colors.white.withAlpha(200), fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
           const SizedBox(height: 8),
           if (afectadas.isEmpty)
             const Text('Ninguna planta tiene registros de enfermedad.', style: TextStyle(color: Colors.white, fontSize: 13))
