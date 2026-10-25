@@ -207,22 +207,11 @@ class _TarjetaPlanta extends StatelessWidget {
                     ],
                   ),
                 ),
-                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
-                    child: Text(etiqueta, style: TextStyle(fontSize: 11, color: fg, fontWeight: FontWeight.w700)),
-                  ),
-                  // El estado general no cambia al registrar; esta marca sale de los registros reales.
-                  if (tieneRegistros) ...[
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(8)),
-                      child: const Text('Con afectaciones', style: TextStyle(fontSize: 10.5, color: Color(0xFF92400E), fontWeight: FontWeight.w700)),
-                    ),
-                  ],
-                ]),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
+                  child: Text(etiqueta, style: TextStyle(fontSize: 11, color: fg, fontWeight: FontWeight.w700)),
+                ),
               ]),
               const SizedBox(height: 10),
               Row(children: [
@@ -232,7 +221,7 @@ class _TarjetaPlanta extends StatelessWidget {
                   child: Text(
                     tieneRegistros
                         ? '$totalAfectaciones ${totalAfectaciones == 1 ? 'registro' : 'registros'} · último ${haceCuanto(ultimo)}'
-                        : (planta.estadoPlanta == 'ENFERMA' ? 'Marcada como enferma, sin registros' : 'Sin registros'),
+                        : 'Sin registros',
                     style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                   ),
                 ),

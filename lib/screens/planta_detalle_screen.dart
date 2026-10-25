@@ -126,7 +126,7 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
       children: [
-        _DatosPlanta(planta: widget.planta, lote: widget.lote, conRegistros: d.servidor.isNotEmpty || d.pendientes.isNotEmpty),
+        _DatosPlanta(planta: widget.planta, lote: widget.lote),
         const SizedBox(height: 12),
         Row(children: [
           _Tile(icono: Icons.fact_check_outlined, valor: '${d.servidor.length}', etiqueta: d.servidor.length == 1 ? 'Registro' : 'Registros'),
@@ -235,8 +235,7 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
 class _DatosPlanta extends StatelessWidget {
   final Planta planta;
   final Lote lote;
-  final bool conRegistros;
-  const _DatosPlanta({required this.planta, required this.lote, required this.conRegistros});
+  const _DatosPlanta({required this.planta, required this.lote});
 
   static (Color, Color, String) _estilo(String estado) {
     switch (estado) {
@@ -285,13 +284,6 @@ class _DatosPlanta extends StatelessWidget {
             child: Text(etiqueta, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: fg)),
           ),
         ]),
-        const SizedBox(height: 8),
-        Text(
-          planta.estadoPlanta == 'ENFERMA' && !conRegistros
-              ? 'El estado general indica enferma, pero esta planta aún no tiene afectaciones registradas. Registra la enfermedad o plaga para dejar el detalle.'
-              : 'El estado general es independiente del historial: registrar una afectación no lo modifica.',
-          style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted, height: 1.3),
-        ),
       ]),
     );
   }
