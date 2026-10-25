@@ -174,7 +174,9 @@ class _TarjetaPlanta extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (fg, bg, etiqueta) = _estilo(planta.estadoPlanta);
-    final tieneRegistros = planta.totalRegistros > 0;
+    final totalAfectaciones = planta.totalRegistros + planta.totalPlagas;
+    final tieneRegistros = totalAfectaciones > 0;
+    final ultimo = [planta.ultimoRegistro, planta.ultimaPlaga].whereType<String>().fold<String?>(null, (a, b) => a == null || b.compareTo(a) > 0 ? b : a);
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(16),
@@ -217,12 +219,9 @@ class _TarjetaPlanta extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    [
-                      tieneRegistros
-                          ? '${planta.totalRegistros} ${planta.totalRegistros == 1 ? 'registro' : 'registros'} · último ${haceCuanto(planta.ultimoRegistro)}'
-                          : 'Sin registros de enfermedad',
-                      if (planta.totalPlagas > 0) '${planta.totalPlagas} ${planta.totalPlagas == 1 ? 'plaga' : 'plagas'}',
-                    ].join(' · '),
+                    tieneRegistros
+                        ? '$totalAfectaciones ${totalAfectaciones == 1 ? 'registro' : 'registros'} · último ${haceCuanto(ultimo)}'
+                        : 'Sin registros',
                     style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                   ),
                 ),

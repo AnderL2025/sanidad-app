@@ -241,11 +241,33 @@ class SanidadService {
   Future<List<AfectacionEnfermedad>> obtenerEnfermedadesPorLote(int loteId) =>
       obtenerAfectacionesPorLote(TipoAfectacion.enfermedad, loteId);
 
-  Future<List<AfectacionEnfermedad>> obtenerPlagasPorPlanta(int plantaId) =>
-      obtenerAfectacionesPorPlanta(TipoAfectacion.plaga, plantaId);
+  /// Historial completo de una planta: enfermedades y plagas juntas, del más reciente al más antiguo.
+  /// Las enfermedades mandan (si fallan, falla todo); las plagas son un complemento: si no se pueden
+  /// leer (por ejemplo un servidor aún sin esa función) se muestra el resto.
+  Future<List<AfectacionEnfermedad>> obtenerHistorialPorPlanta(int plantaId) async {
+    final res = await Future.wait([
+      obtenerAfectacionesPorPlanta(TipoAfectacion.enfermedad, plantaId),
+      obtenerAfectacionesPorPlanta(TipoAfectacion.plaga, plantaId).catchError((_) => <AfectacionEnfermedad>[]),
+    ]);
+    return _unir(res[0], res[1]);
+  }
 
-  Future<List<AfectacionEnfermedad>> obtenerPlagasPorLote(int loteId) =>
-      obtenerAfectacionesPorLote(TipoAfectacion.plaga, loteId);
+  Future<List<AfectacionEnfermedad>> obtenerHistorialPorLote(int loteId) async {
+    final res = await Future.wait([
+      obtenerAfectacionesPorLote(TipoAfectacion.enfermedad, loteId),
+      obtenerAfectacionesPorLote(TipoAfectacion.plaga, loteId).catchError((_) => <AfectacionEnfermedad>[]),
+    ]);
+    return _unir(res[0], res[1]);
+  }
+
+  List<AfectacionEnfermedad> _unir(List<AfectacionEnfermedad> a, List<AfectacionEnfermedad> b) {
+    final todo = [...a, ...b];
+    todo.sort((x, y) {
+      final c = (y.fechaDeteccion ?? '').compareTo(x.fechaDeteccion ?? '');
+      return c != 0 ? c : y.registroId.compareTo(x.registroId);
+    });
+    return todo;
+  }
 
   Future<List<AfectacionEnfermedad>> obtenerAfectacionesPorPlanta(TipoAfectacion tipo, int plantaId) async {
     try {

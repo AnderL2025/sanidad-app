@@ -1,7 +1,10 @@
+import 'tipo_afectacion.dart';
+
 /// Afectación registrada en una planta. Sirve para enfermedades y plagas: en las plagas el
 /// servidor envía `plagaId`/`plaga`, que aquí se leen como [enfermedadId]/[enfermedad]
 /// (código y nombre de la ficha del catálogo).
 class AfectacionEnfermedad {
+  final TipoAfectacion tipo;
   final int tareaId;
   final int registroId;
   final int loteId;
@@ -19,6 +22,7 @@ class AfectacionEnfermedad {
   final String? registradoPor;
 
   AfectacionEnfermedad({
+    this.tipo = TipoAfectacion.enfermedad,
     required this.tareaId,
     required this.registroId,
     required this.loteId,
@@ -37,6 +41,10 @@ class AfectacionEnfermedad {
   });
 
   factory AfectacionEnfermedad.fromJson(Map<String, dynamic> json) => AfectacionEnfermedad(
+        // El servidor no envía el tipo: las plagas se reconocen por su campo plagaId.
+        tipo: json['tipo'] != null
+            ? TipoAfectacion.deClave(json['tipo'].toString())
+            : (json['plagaId'] != null ? TipoAfectacion.plaga : TipoAfectacion.enfermedad),
         tareaId: json['tareaId'],
         registroId: json['registroId'],
         loteId: json['loteId'],
@@ -55,6 +63,7 @@ class AfectacionEnfermedad {
       );
 
   Map<String, dynamic> toJson() => {
+        'tipo': tipo.clave,
         'tareaId': tareaId,
         'registroId': registroId,
         'loteId': loteId,

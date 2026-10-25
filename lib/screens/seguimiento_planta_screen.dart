@@ -33,7 +33,7 @@ class _SeguimientoPlantaScreenState extends State<SeguimientoPlantaScreen> {
   }
 
   Future<List<ItemHistorial>> _datos() async =>
-      ((await _service.obtenerEnfermedadesPorPlanta(widget.planta.id)).map(ItemHistorial.deServidor).toList())
+      ((await _service.obtenerHistorialPorPlanta(widget.planta.id)).map(ItemHistorial.deServidor).toList())
         ..sort((a, b) => (b.fecha ?? '').compareTo(a.fecha ?? ''));
 
   Future<void> _recargar() async {
@@ -53,6 +53,7 @@ class _SeguimientoPlantaScreenState extends State<SeguimientoPlantaScreen> {
           cientifico: g.cientifico,
           nivel: g.nivel,
           codigoPlanta: widget.planta.codigoPlanta,
+          tipo: g.tipo,
           registros: g.items,
         ),
       ),
@@ -119,13 +120,13 @@ class _SeguimientoPlantaScreenState extends State<SeguimientoPlantaScreen> {
               SizedBox(height: 10),
               Text('Sin seguimiento pendiente', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
               SizedBox(height: 4),
-              Text('Esta planta no tiene registros de enfermedad.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted)),
+              Text('Esta planta no tiene registros.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted)),
             ]),
           )
         else ...[
           _Reinspeccion(r: reins),
           SeccionInfo(
-            titulo: 'Seguimiento por enfermedad',
+            titulo: 'Seguimiento por enfermedad y plaga',
             icono: Icons.track_changes,
             hijo: Column(children: [
               for (final g in grupos) Padding(padding: const EdgeInsets.only(bottom: 12), child: _Evolucion(grupo: g, onFicha: () => _abrirFicha(g))),
@@ -239,7 +240,7 @@ class _Evolucion extends StatelessWidget {
         const SizedBox(height: 6),
         Align(
           alignment: Alignment.centerRight,
-          child: TextButton.icon(onPressed: onFicha, icon: const Icon(Icons.menu_book_outlined, size: 18), label: const Text('Ver ficha de la enfermedad')),
+          child: TextButton.icon(onPressed: onFicha, icon: const Icon(Icons.menu_book_outlined, size: 18), label: const Text('Ver ficha')),
         ),
       ]),
     );

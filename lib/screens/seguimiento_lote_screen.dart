@@ -106,7 +106,7 @@ class _SeguimientoLoteScreenState extends State<SeguimientoLoteScreen> {
     await _service.cargarReinspeccion();
     final r = await Future.wait([
       _service.obtenerPlantasPorLote(widget.lote.id),
-      _service.obtenerEnfermedadesPorLote(widget.lote.id),
+      _service.obtenerHistorialPorLote(widget.lote.id),
     ]);
     return _Datos(r[0] as List<Planta>, r[1] as List<AfectacionEnfermedad>);
   }
@@ -189,7 +189,7 @@ class _SeguimientoLoteScreenState extends State<SeguimientoLoteScreen> {
             borderRadius: BorderRadius.circular(20),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Plantas con registros de enfermedad', style: TextStyle(color: Colors.white.withAlpha(215), fontSize: 12.5)),
+            Text('Plantas con registros', style: TextStyle(color: Colors.white.withAlpha(215), fontSize: 12.5)),
             const SizedBox(height: 10),
             Row(children: [
               _Cifra('$vencidas', 'Reinspección vencida'),
@@ -214,7 +214,7 @@ class _SeguimientoLoteScreenState extends State<SeguimientoLoteScreen> {
               SizedBox(height: 10),
               Text('Nada que seguir en este lote', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
               SizedBox(height: 4),
-              Text('Ninguna planta tiene registros de enfermedad.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted)),
+              Text('Ninguna planta tiene registros.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted)),
             ]),
           ),
         for (final f in filas)
@@ -263,7 +263,7 @@ class _TarjetaSeguimiento extends StatelessWidget {
     // Enfermedades distintas de la planta, de la más grave a la más leve.
     final vistos = <String, AfectacionEnfermedad>{};
     for (final x in fila.registros) {
-      vistos.putIfAbsent(x.enfermedadId ?? x.enfermedad ?? '?', () => x);
+      vistos.putIfAbsent('${x.tipo.clave}:${x.enfermedadId ?? x.enfermedad ?? '?'}', () => x);
     }
     final enfs = vistos.values.toList()..sort((a, b) => rangoNivel(a.nivelImportancia).compareTo(rangoNivel(b.nivelImportancia)));
     return Material(

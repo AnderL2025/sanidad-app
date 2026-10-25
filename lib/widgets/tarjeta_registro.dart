@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/registro_pendiente.dart';
+import '../models/tipo_afectacion.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
 import 'nivel_badge.dart';
@@ -19,6 +20,7 @@ class ItemHistorial {
     this.nombreLote,
     this.observacion,
     this.registradoPor,
+    this.tipo = TipoAfectacion.enfermedad,
     this.estado = 'REGISTRADO',
     this.pendiente = false,
     this.errorPendiente,
@@ -35,13 +37,18 @@ class ItemHistorial {
   final String? nombreLote;
   final String? observacion;
   final String? registradoPor;
+  final TipoAfectacion tipo; // enfermedad o plaga (el campo `enfermedad` lleva el nombre de la ficha)
   final String estado; // REGISTRADO | VALIDADO
   final bool pendiente; // guardado solo en este teléfono
   final String? errorPendiente;
 
+  /// Identifica la ficha del catálogo sin mezclar enfermedades con plagas.
+  String get clave => '${tipo.clave}:${codigo ?? enfermedad}';
+
   factory ItemHistorial.deServidor(AfectacionEnfermedad a) => ItemHistorial(
+        tipo: a.tipo,
         fecha: a.fechaDeteccion,
-        enfermedad: a.enfermedad ?? 'Enfermedad no identificada',
+        enfermedad: a.enfermedad ?? '${a.tipo.titulo} no identificada',
         codigo: a.enfermedadId,
         cientifico: a.nombreCientifico,
         nivel: a.nivelImportancia,
@@ -55,6 +62,7 @@ class ItemHistorial {
       );
 
   factory ItemHistorial.dePendiente(RegistroPendiente r) => ItemHistorial(
+        tipo: r.tipo,
         fecha: r.fechaDeteccion,
         enfermedad: r.enfermedadNombre,
         codigo: r.enfermedadId,
@@ -125,6 +133,7 @@ class TarjetaRegistro extends StatelessWidget {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
+                    if (mostrarTitulo) _Chip(icono: i.tipo.icono, texto: i.tipo.titulo),
                     if (mostrarTitulo && i.nivel != null && i.nivel!.isNotEmpty) NivelBadge(i.nivel!),
                     if (mostrarPlanta && i.codigoPlanta != null)
                       _Chip(

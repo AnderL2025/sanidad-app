@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
-import '../models/tipo_afectacion.dart';
 import '../services/cambios.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
@@ -12,7 +11,6 @@ import '../widgets/nivel_badge.dart';
 import '../widgets/seccion_info.dart';
 import '../widgets/tarjeta_registro.dart';
 import 'enfermedad_planta_screen.dart';
-import 'plagas_screen.dart';
 import 'seguimiento_planta_screen.dart';
 
 /// Ficha de una planta. Separa dos cosas:
@@ -40,11 +38,11 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
 
   Future<_Datos> _cargar() async {
     await _service.cargarReinspeccion();
-    final pend = (await _service.obtenerPendientes(tipo: TipoAfectacion.enfermedad))
+    final pend = (await _service.obtenerPendientes())
         .where((r) => r.plantaId == widget.planta.id)
         .map(ItemHistorial.dePendiente)
         .toList();
-    final srv = (await _service.obtenerEnfermedadesPorPlanta(widget.planta.id)).map(ItemHistorial.deServidor).toList();
+    final srv = (await _service.obtenerHistorialPorPlanta(widget.planta.id)).map(ItemHistorial.deServidor).toList();
     return _Datos(srv, pend);
   }
 
@@ -81,14 +79,11 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
           cientifico: g.cientifico,
           nivel: g.nivel,
           codigoPlanta: widget.planta.codigoPlanta,
+          tipo: g.tipo,
           registros: g.items,
         ),
       ),
     );
-  }
-
-  void _abrirPlagas() {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => PlagasScreen(lote: widget.lote, planta: widget.planta)));
   }
 
   void _abrirSeguimiento() {
@@ -136,7 +131,7 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
         Row(children: [
           _Tile(icono: Icons.fact_check_outlined, valor: '${d.servidor.length}', etiqueta: d.servidor.length == 1 ? 'Registro' : 'Registros'),
           const SizedBox(width: 10),
-          _Tile(icono: Icons.coronavirus_outlined, valor: '${grupos.length}', etiqueta: grupos.length == 1 ? 'Enfermedad' : 'Enfermedades'),
+          _Tile(icono: Icons.coronavirus_outlined, valor: '${grupos.length}', etiqueta: grupos.length == 1 ? 'Afectación distinta' : 'Afectaciones distintas'),
           const SizedBox(width: 10),
           _Tile(icono: Icons.event_outlined, valor: ultima == null ? '—' : haceCuanto(ultima), etiqueta: 'Última detección', pequeno: true),
         ]),
@@ -149,7 +144,6 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
               for (final i in d.pendientes) Padding(padding: const EdgeInsets.only(bottom: 10), child: TarjetaRegistro(item: i, mostrarPlanta: false)),
             ]),
           ),
-        _AccesoPlagas(total: widget.planta.totalPlagas, ultima: widget.planta.ultimaPlaga, onTap: _abrirPlagas),
         if (reins != null) _ReinspeccionCard(r: reins, onSeguimiento: _abrirSeguimiento),
         if (grupos.isEmpty && d.pendientes.isEmpty)
           const Padding(
@@ -175,7 +169,7 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
               _Eventos(
                 items: d.servidor,
                 onTap: (i) {
-                  final g = grupos.where((x) => x.clave == (i.codigo ?? i.enfermedad)).firstOrNull;
+                  final g = grupos.where((x) => x.clave == i.clave).firstOrNull;
                   if (g != null) _abrirEnfermedad(g);
                 },
               ),
@@ -183,7 +177,7 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
           ),
         if (grupos.isNotEmpty)
           SeccionInfo(
-            titulo: 'Resumen por enfermedad',
+            titulo: 'Resumen por enfermedad y plaga',
             icono: Icons.coronavirus_outlined,
             hijo: Column(children: [
               for (final g in grupos) Padding(padding: const EdgeInsets.only(bottom: 10), child: _TarjetaGrupo(grupo: g, onTap: () => _abrirEnfermedad(g))),
@@ -482,44 +476,3 @@ class _TarjetaGrupo extends StatelessWidget {
   }
 }
 
-
-/// Acceso a las plagas registradas en la planta (se consultan en su propia pantalla).
-class _AccesoPlagas extends StatelessWidget {
-  final int total;
-  final String? ultima;
-  final VoidCallback onTap;
-  const _AccesoPlagas({required this.total, required this.ultima, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)),
-            child: Row(children: [
-              Icon(TipoAfectacion.plaga.icono, color: AppColors.primary),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Plagas de la planta', style: TextStyle(fontWeight: FontWeight.w700)),
-                  Text(
-                    total == 0 ? 'Sin plagas registradas' : '$total ${total == 1 ? 'registro' : 'registros'} · última ${haceCuanto(ultima)}',
-                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                  ),
-                ]),
-              ),
-              const Icon(Icons.chevron_right, color: AppColors.textMuted),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
-}

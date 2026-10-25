@@ -168,24 +168,11 @@ class _HomeScreenState extends State<HomeScreen> {
           _accionSecundaria(
             icon: Icons.history,
             titulo: 'Historial de registros',
-            subtitulo: 'Consultas cronológicas por lote y planta',
+            subtitulo: 'Enfermedades y plagas, por lote y planta',
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(
                 builder: (_) => const SeleccionarLoteScreen(modo: ModoSeleccionLote.historial),
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 12),
-          _accionSecundaria(
-            icon: Icons.bug_report_outlined,
-            titulo: 'Plagas registradas',
-            subtitulo: 'Consulta de plagas por lote y planta',
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const SeleccionarLoteScreen(modo: ModoSeleccionLote.plagas),
               ),
             ),
           ),

@@ -3,13 +3,12 @@ import '../models/lote.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import 'historial_lote_screen.dart';
-import 'plagas_screen.dart';
 import 'seguimiento_lote_screen.dart';
 import 'seleccionar_planta_screen.dart';
 
 /// Pantalla compartida: según [modo], al tocar un lote va al siguiente
 /// paso del registro o al historial de ese lote.
-enum ModoSeleccionLote { registrar, historial, seguimiento, plagas }
+enum ModoSeleccionLote { registrar, historial, seguimiento }
 
 class SeleccionarLoteScreen extends StatefulWidget {
   final ModoSeleccionLote modo;
@@ -32,8 +31,6 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
         return 'Historial de registros';
       case ModoSeleccionLote.seguimiento:
         return 'Seguimiento';
-      case ModoSeleccionLote.plagas:
-        return 'Plagas registradas';
     }
   }
 
@@ -45,8 +42,6 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
         return 'Elige un lote para ver su historial fitosanitario';
       case ModoSeleccionLote.seguimiento:
         return 'Elige un lote para ver qué plantas necesitan seguimiento';
-      case ModoSeleccionLote.plagas:
-        return 'Elige un lote para consultar sus plagas registradas';
     }
   }
 
@@ -62,8 +57,6 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
               return HistorialLoteScreen(lote: lote);
             case ModoSeleccionLote.seguimiento:
               return SeguimientoLoteScreen(lote: lote);
-            case ModoSeleccionLote.plagas:
-              return PlagasScreen(lote: lote);
           }
         },
       ),

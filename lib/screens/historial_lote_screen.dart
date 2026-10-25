@@ -4,7 +4,6 @@ import '../models/condicion_ambiental.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
 import '../models/registro_pendiente.dart';
-import '../models/tipo_afectacion.dart';
 import '../services/cambios.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
@@ -14,7 +13,6 @@ import '../widgets/condiciones_card.dart';
 import '../widgets/nivel_badge.dart';
 import '../widgets/seccion_info.dart';
 import 'planta_detalle_screen.dart';
-import 'plagas_screen.dart';
 
 /// Historial de un lote: panel resumen (plantas, con registros, última registrada) y la
 /// lista de plantas en orden. La enfermedad se ve al entrar a cada planta.
@@ -42,10 +40,10 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
   _Filtro _filtro = _Filtro.todas;
 
   Future<_Datos> _cargar() async {
-    final pend = (await _service.obtenerPendientes(tipo: TipoAfectacion.enfermedad)).where((r) => r.loteId == widget.lote.id).toList();
+    final pend = (await _service.obtenerPendientes()).where((r) => r.loteId == widget.lote.id).toList();
     final res = await Future.wait([
       _service.obtenerPlantasPorLote(widget.lote.id),
-      _service.obtenerEnfermedadesPorLote(widget.lote.id),
+      _service.obtenerHistorialPorLote(widget.lote.id),
     ]);
     // Los sensores son un extra: si fallan o no existen, el historial sigue funcionando.
     List<CondicionAmbiental> cond = const [];
@@ -86,16 +84,7 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.lote.nombreLote),
-        actions: [
-          IconButton(
-            tooltip: 'Plagas del lote',
-            icon: Icon(TipoAfectacion.plaga.icono),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlagasScreen(lote: widget.lote))),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: Text(widget.lote.nombreLote)),
       body: FutureBuilder<_Datos>(
         future: _future,
         builder: (context, snap) {
@@ -146,7 +135,7 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
     // Enfermedades del lote por prioridad.
     final porEnf = <String, ({String nombre, String? nivel, int n})>{};
     for (final r in d.registros) {
-      final k = r.enfermedadId ?? r.enfermedad ?? '?';
+      final k = '${r.tipo.clave}:${r.enfermedadId ?? r.enfermedad ?? '?'}';
       final prev = porEnf[k];
       porEnf[k] = (nombre: r.enfermedad ?? 'No identificada', nivel: r.nivelImportancia, n: (prev?.n ?? 0) + 1);
     }
@@ -183,7 +172,7 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
         ),
         if (enfermedades.isNotEmpty)
           SeccionInfo(
-            titulo: 'Enfermedades en el lote',
+            titulo: 'Enfermedades y plagas en el lote',
             icono: Icons.coronavirus_outlined,
             hijo: Wrap(spacing: 8, runSpacing: 8, children: [
               for (final e in enfermedades) _ChipEnfermedad(nombre: e.nombre, nivel: e.nivel, n: e.n),
@@ -269,7 +258,7 @@ class _Panel extends StatelessWidget {
           Text('PLANTAS CON REGISTROS', style: TextStyle(color: Colors.white.withAlpha(200), fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
           const SizedBox(height: 8),
           if (afectadas.isEmpty)
-            const Text('Ninguna planta tiene registros de enfermedad.', style: TextStyle(color: Colors.white, fontSize: 13))
+            const Text('Ninguna planta tiene registros.', style: TextStyle(color: Colors.white, fontSize: 13))
           else
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final p in afectadas)
@@ -405,7 +394,7 @@ class _TarjetaPlanta extends StatelessWidget {
                 Text('Planta ${planta.codigoPlanta}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primary)),
                 const SizedBox(height: 2),
                 Text(
-                  n == 0 ? 'Sin registros de enfermedad' : '$n ${n == 1 ? 'registro' : 'registros'} · último ${haceCuanto(ultima)}',
+                  n == 0 ? 'Sin registros' : '$n ${n == 1 ? 'registro' : 'registros'} · último ${haceCuanto(ultima)}',
                   style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                 ),
                 const SizedBox(height: 6),

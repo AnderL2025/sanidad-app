@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/tipo_afectacion.dart';
 import '../models/tipo_catalogo.dart';
 import '../services/catalogo_service.dart';
 import '../theme/app_theme.dart';
@@ -16,6 +17,7 @@ class EnfermedadPlantaScreen extends StatefulWidget {
   final String? cientifico;
   final String? nivel;
   final String codigoPlanta;
+  final TipoAfectacion tipo; // de qué catálogo es la ficha
   final List<ItemHistorial> registros; // del más reciente al más antiguo
 
   const EnfermedadPlantaScreen({
@@ -26,6 +28,7 @@ class EnfermedadPlantaScreen extends StatefulWidget {
     required this.nivel,
     required this.codigoPlanta,
     required this.registros,
+    this.tipo = TipoAfectacion.enfermedad,
   });
 
   @override
@@ -46,12 +49,12 @@ class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
     if (widget.codigo == null) return _Ficha(null, const []);
     try {
       final svc = CatalogoService.instance;
-      final todas = await svc.listar('enfermedades', inactivos: true);
+      final todas = await svc.listar(widget.tipo.ruta, inactivos: true);
       final f = todas.where((x) => x.codigo == widget.codigo).firstOrNull;
       if (f == null) return _Ficha(null, const []);
       List<FichaCatalogo> trat = const [];
       try {
-        trat = await svc.tratamientosDe('enfermedades', f.id);
+        trat = await svc.tratamientosDe(widget.tipo.ruta, f.id);
       } catch (_) {}
       return _Ficha(f, trat);
     } catch (_) {
@@ -81,7 +84,7 @@ class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
                   width: 52,
                   height: 52,
                   decoration: BoxDecoration(color: Colors.white.withAlpha(170), borderRadius: BorderRadius.circular(14)),
-                  child: Icon(Icons.coronavirus_outlined, color: fg, size: 28),
+                  child: Icon(widget.tipo.icono, color: fg, size: 28),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -128,10 +131,10 @@ class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
               }
               final f = snap.data?.ficha;
               if (f == null) {
-                return const SeccionInfo(
+                return SeccionInfo(
                   titulo: 'Ficha técnica',
                   icono: Icons.menu_book_outlined,
-                  hijo: Text('La ficha técnica de esta enfermedad no está disponible en este momento.', style: TextStyle(color: AppColors.textMuted)),
+                  hijo: Text('La ficha técnica de esta ${widget.tipo.singular} no está disponible en este momento.', style: const TextStyle(color: AppColors.textMuted)),
                 );
               }
               return _fichaTecnica(f, snap.data!.tratamientos);
@@ -166,7 +169,7 @@ class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
         titulo: 'Tratamientos registrados',
         icono: Icons.science_outlined,
         hijo: trat.isEmpty
-            ? const Text('Aún no hay tratamientos vinculados a esta enfermedad en el catálogo.', style: TextStyle(color: AppColors.textMuted))
+            ? Text('Aún no hay tratamientos vinculados a esta ${widget.tipo.singular} en el catálogo.', style: TextStyle(color: AppColors.textMuted))
             : Column(children: [
                 for (final t in trat)
                   Padding(
