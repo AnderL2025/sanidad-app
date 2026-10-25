@@ -1,3 +1,6 @@
+/// Afectación registrada en una planta. Sirve para enfermedades y plagas: en las plagas el
+/// servidor envía `plagaId`/`plaga`, que aquí se leen como [enfermedadId]/[enfermedad]
+/// (código y nombre de la ficha del catálogo).
 class AfectacionEnfermedad {
   final int tareaId;
   final int registroId;
@@ -39,8 +42,8 @@ class AfectacionEnfermedad {
         loteId: json['loteId'],
         plantaId: json['plantaId'],
         codigoPlanta: json['codigoPlanta'],
-        enfermedadId: json['enfermedadId'],
-        enfermedad: json['enfermedad'],
+        enfermedadId: json['enfermedadId'] ?? json['plagaId'],
+        enfermedad: json['enfermedad'] ?? json['plaga'],
         fechaDeteccion: json['fechaDeteccion'],
         observacion: json['observacion'],
         estadoRegistro: json['estadoRegistro'] ?? 'REGISTRADO',

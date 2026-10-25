@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/tipo_afectacion.dart';
 import '../models/registro_pendiente.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
@@ -91,7 +92,7 @@ class _PendientesScreenState extends State<PendientesScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(r.enfermedadNombre, style: const TextStyle(fontWeight: FontWeight.w700)),
+                                Text('${r.tipo.titulo} · ${r.enfermedadNombre}', style: const TextStyle(fontWeight: FontWeight.w700)),
                                 const SizedBox(height: 4),
                                 Text('Planta ${r.codigoPlanta} · Lote ${r.codigoLote} · ${r.fechaDeteccion}',
                                     style: TextStyle(fontSize: 12, color: AppColors.textMuted)),

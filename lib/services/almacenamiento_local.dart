@@ -3,10 +3,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/registro_pendiente.dart';
+import '../models/tipo_afectacion.dart';
 
 /// Almacenamiento local en SQLite (Sprint 3). Una sola base en el teléfono con:
 ///  - `registros_pendientes`: afectaciones guardadas sin conexión, a la espera de enviarse.
-///    Un índice único impide guardar dos veces el mismo evento (usuario + planta + enfermedad + fecha).
+///    Un índice único impide guardar dos veces el mismo evento (usuario + tipo + planta + ficha + fecha).
 ///  - `registros_enfermedad`: copia local de los registros del servidor, para consultar el
 ///    historial de plantas y lotes sin internet.
 ///  - `cache_get`: última respuesta de las demás consultas (lotes, plantas, catálogo…).
@@ -26,7 +27,7 @@ class AlmacenamientoLocal {
     final ruta = '${await getDatabasesPath()}/sanidad_local.db';
     final db = await openDatabase(
       ruta,
-      version: 1,
+      version: 2,
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE registros_pendientes (
@@ -41,21 +42,33 @@ class AlmacenamientoLocal {
             fecha_deteccion TEXT NOT NULL,
             observacion TEXT NOT NULL,
             creado_en TEXT NOT NULL,
-            error TEXT
+            error TEXT,
+            tipo TEXT NOT NULL DEFAULT 'ENFERMEDAD'
           )''');
         await db.execute(
-            'CREATE UNIQUE INDEX ux_pendiente_evento ON registros_pendientes (usuario_id, planta_id, enfermedad_id, fecha_deteccion)');
+            'CREATE UNIQUE INDEX ux_pendiente_evento ON registros_pendientes (usuario_id, tipo, planta_id, enfermedad_id, fecha_deteccion)');
         await db.execute('''
           CREATE TABLE registros_enfermedad (
             registro_id INTEGER PRIMARY KEY,
             lote_id INTEGER NOT NULL,
             planta_id INTEGER,
             fecha_deteccion TEXT,
-            datos TEXT NOT NULL
+            datos TEXT NOT NULL,
+            tipo TEXT NOT NULL DEFAULT 'ENFERMEDAD'
           )''');
         await db.execute('CREATE INDEX ix_reg_planta ON registros_enfermedad (planta_id)');
         await db.execute('CREATE INDEX ix_reg_lote ON registros_enfermedad (lote_id)');
         await db.execute('CREATE TABLE cache_get (ruta TEXT PRIMARY KEY, cuerpo TEXT NOT NULL)');
+      },
+      // v1 → v2: se agrega el tipo (enfermedad/plaga). Lo ya guardado queda como ENFERMEDAD.
+      onUpgrade: (db, anterior, _) async {
+        if (anterior < 2) {
+          await db.execute("ALTER TABLE registros_pendientes ADD COLUMN tipo TEXT NOT NULL DEFAULT 'ENFERMEDAD'");
+          await db.execute("ALTER TABLE registros_enfermedad ADD COLUMN tipo TEXT NOT NULL DEFAULT 'ENFERMEDAD'");
+          await db.execute('DROP INDEX IF EXISTS ux_pendiente_evento');
+          await db.execute(
+              'CREATE UNIQUE INDEX ux_pendiente_evento ON registros_pendientes (usuario_id, tipo, planta_id, enfermedad_id, fecha_deteccion)');
+        }
       },
     );
     _db = db;
@@ -97,6 +110,7 @@ class AlmacenamientoLocal {
         'observacion': r.observacion,
         'creado_en': r.creadoEn,
         'error': r.error,
+        'tipo': r.tipo.clave,
       };
 
   RegistroPendiente _dePila(Map<String, Object?> f) => RegistroPendiente(
@@ -112,6 +126,7 @@ class AlmacenamientoLocal {
         observacion: f['observacion'] as String,
         creadoEn: f['creado_en'] as String,
         error: f['error'] as String?,
+        tipo: TipoAfectacion.deClave(f['tipo'] as String?),
       );
 
   Future<int> _insertar(DatabaseExecutor db, RegistroPendiente r) =>
@@ -129,7 +144,7 @@ class AlmacenamientoLocal {
     return Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM registros_pendientes WHERE usuario_id = ?', [usuarioId])) ?? 0;
   }
 
-  /// Guarda el pendiente. Devuelve false si ya había uno igual (mismo usuario, planta, enfermedad y fecha).
+  /// Guarda el pendiente. Devuelve false si ya había uno igual (mismo usuario, tipo, planta, ficha y fecha).
   Future<bool> agregarPendiente(RegistroPendiente r) async => await _insertar(await _base, r) > 0;
 
   Future<void> actualizarPendiente(RegistroPendiente r) async {
@@ -145,12 +160,13 @@ class AlmacenamientoLocal {
   // ---------- Copia local de los registros del servidor ----------
 
   /// Reemplaza la copia local de [plantaId] o de [loteId] por lo que acaba de devolver el servidor.
-  Future<void> guardarRegistros(List<AfectacionEnfermedad> lista, {int? plantaId, int? loteId}) async {
+  Future<void> guardarRegistros(List<AfectacionEnfermedad> lista,
+      {int? plantaId, int? loteId, TipoAfectacion tipo = TipoAfectacion.enfermedad}) async {
     assert((plantaId == null) != (loteId == null));
     final db = await _base;
     await db.transaction((tx) async {
       await tx.delete('registros_enfermedad',
-          where: plantaId != null ? 'planta_id = ?' : 'lote_id = ?', whereArgs: [plantaId ?? loteId]);
+          where: '${plantaId != null ? 'planta_id' : 'lote_id'} = ? AND tipo = ?', whereArgs: [plantaId ?? loteId, tipo.clave]);
       final b = tx.batch();
       for (final a in lista) {
         b.insert(
@@ -161,6 +177,7 @@ class AlmacenamientoLocal {
             'planta_id': a.plantaId,
             'fecha_deteccion': a.fechaDeteccion,
             'datos': jsonEncode(a.toJson()),
+            'tipo': tipo.clave,
           },
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
@@ -171,22 +188,28 @@ class AlmacenamientoLocal {
 
   /// Registros guardados de una planta o de un lote, del más reciente al más antiguo.
   /// Null si nunca se descargaron (distinto de "sin registros").
-  Future<List<AfectacionEnfermedad>?> leerRegistros({int? plantaId, int? loteId}) async {
+  Future<List<AfectacionEnfermedad>?> leerRegistros({int? plantaId, int? loteId, TipoAfectacion tipo = TipoAfectacion.enfermedad}) async {
     final db = await _base;
     final filas = await db.query('registros_enfermedad',
-        where: plantaId != null ? 'planta_id = ?' : 'lote_id = ?',
-        whereArgs: [plantaId ?? loteId],
+        where: '${plantaId != null ? 'planta_id' : 'lote_id'} = ? AND tipo = ?',
+        whereArgs: [plantaId ?? loteId, tipo.clave],
         orderBy: 'fecha_deteccion DESC, registro_id DESC');
     if (filas.isEmpty) {
-      final marca = await db.query('cache_get', where: 'ruta = ?', whereArgs: [plantaId != null ? 'registros:planta:$plantaId' : 'registros:lote:$loteId']);
+      final marca = await db.query('cache_get', where: 'ruta = ?', whereArgs: [_claveDescarga(tipo, plantaId, loteId)]);
       return marca.isEmpty ? null : [];
     }
     return filas.map((f) => AfectacionEnfermedad.fromJson(jsonDecode(f['datos'] as String) as Map<String, dynamic>)).toList();
   }
 
   /// Anota que el alcance ya se descargó una vez (aunque estuviera vacío).
-  Future<void> marcarDescargado({int? plantaId, int? loteId}) =>
-      guardarCache(plantaId != null ? 'registros:planta:$plantaId' : 'registros:lote:$loteId', '1');
+  Future<void> marcarDescargado({int? plantaId, int? loteId, TipoAfectacion tipo = TipoAfectacion.enfermedad}) =>
+      guardarCache(_claveDescarga(tipo, plantaId, loteId), '1');
+
+  // Para enfermedades se conserva la clave de siempre; las plagas llevan su propio prefijo.
+  String _claveDescarga(TipoAfectacion tipo, int? plantaId, int? loteId) {
+    final base = plantaId != null ? 'registros:planta:$plantaId' : 'registros:lote:$loteId';
+    return tipo == TipoAfectacion.enfermedad ? base : '${tipo.ruta}:$base';
+  }
 
   // ---------- Caché de las demás consultas GET ----------
 

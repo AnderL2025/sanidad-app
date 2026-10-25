@@ -217,9 +217,12 @@ class _TarjetaPlanta extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    tieneRegistros
-                        ? '${planta.totalRegistros} ${planta.totalRegistros == 1 ? 'registro' : 'registros'} · último ${haceCuanto(planta.ultimoRegistro)}'
-                        : 'Sin registros de enfermedad',
+                    [
+                      tieneRegistros
+                          ? '${planta.totalRegistros} ${planta.totalRegistros == 1 ? 'registro' : 'registros'} · último ${haceCuanto(planta.ultimoRegistro)}'
+                          : 'Sin registros de enfermedad',
+                      if (planta.totalPlagas > 0) '${planta.totalPlagas} ${planta.totalPlagas == 1 ? 'plaga' : 'plagas'}',
+                    ].join(' · '),
                     style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                   ),
                 ),

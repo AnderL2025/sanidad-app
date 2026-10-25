@@ -1,4 +1,6 @@
-/// Registro de afectación por enfermedad guardado en el dispositivo
+import 'tipo_afectacion.dart';
+
+/// Registro de afectación (enfermedad o plaga) guardado en el dispositivo
 /// mientras no hay conexión con el servidor.
 class RegistroPendiente {
   RegistroPendiente({
@@ -14,6 +16,7 @@ class RegistroPendiente {
     required this.observacion,
     required this.creadoEn,
     this.error,
+    this.tipo = TipoAfectacion.enfermedad,
   });
 
   final String localId; // identificador local (no existe en el servidor)
@@ -28,6 +31,7 @@ class RegistroPendiente {
   final String observacion;
   final String creadoEn; // ISO-8601
   final String? error; // motivo si el servidor lo rechazó (queda para revisión)
+  final TipoAfectacion tipo; // enfermedad o plaga (enfermedadId/enfermedadNombre llevan la ficha elegida)
 
   RegistroPendiente conError(String? mensaje) => RegistroPendiente(
         localId: localId,
@@ -42,6 +46,7 @@ class RegistroPendiente {
         observacion: observacion,
         creadoEn: creadoEn,
         error: mensaje,
+        tipo: tipo,
       );
 
   factory RegistroPendiente.fromJson(Map<String, dynamic> j) => RegistroPendiente(
@@ -57,6 +62,7 @@ class RegistroPendiente {
         observacion: j['observacion']?.toString() ?? '',
         creadoEn: j['creadoEn']?.toString() ?? '',
         error: j['error']?.toString(),
+        tipo: TipoAfectacion.deClave(j['tipo']?.toString()),
       );
 
   Map<String, dynamic> toJson() => {
@@ -72,5 +78,6 @@ class RegistroPendiente {
         'observacion': observacion,
         'creadoEn': creadoEn,
         'error': error,
+        'tipo': tipo.clave,
       };
 }

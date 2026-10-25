@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../models/lote.dart';
 import '../models/planta.dart';
 import '../models/enfermedad.dart';
+import '../models/tipo_afectacion.dart';
 import '../services/sanidad_service.dart';
 import '../services/api_client.dart';
 import '../widgets/estado_async.dart';
@@ -21,7 +22,8 @@ DateTime _hoyEcuador() {
 class RegistrarAfectacionScreen extends StatefulWidget {
   final Lote lote;
   final Planta planta;
-  const RegistrarAfectacionScreen({super.key, required this.lote, required this.planta});
+  final TipoAfectacion tipoInicial;
+  const RegistrarAfectacionScreen({super.key, required this.lote, required this.planta, this.tipoInicial = TipoAfectacion.enfermedad});
 
   @override
   State<RegistrarAfectacionScreen> createState() => _RegistrarAfectacionScreenState();
@@ -32,6 +34,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
   final _service = SanidadService();
   final _observacionCtrl = TextEditingController();
 
+  late TipoAfectacion _tipo = widget.tipoInicial;
   late Future<List<Enfermedad>> _futureCatalogo;
   Enfermedad? _enfermedadSeleccionada;
   DateTime _fechaDeteccion = _hoyEcuador();
@@ -42,7 +45,19 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
   void initState() {
     super.initState();
     _service.cargarReinspeccion();
-    _futureCatalogo = _service.obtenerCatalogoEnfermedades();
+    _futureCatalogo = _service.obtenerCatalogo(_tipo);
+  }
+
+  String get _una => _tipo == TipoAfectacion.plaga ? 'una plaga' : 'una enfermedad';
+
+  void _cambiarTipo(TipoAfectacion nuevo) {
+    if (nuevo == _tipo || _enviando) return;
+    setState(() {
+      _tipo = nuevo;
+      _enfermedadSeleccionada = null; // la ficha elegida era del otro catálogo
+      _errorEnvio = null;
+      _futureCatalogo = _service.obtenerCatalogo(nuevo);
+    });
   }
 
   @override
@@ -71,7 +86,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
   Future<void> _guardar() async {
     if (_enviando) return; // evita registros duplicados por doble toque
     if (_enfermedadSeleccionada == null) {
-      setState(() => _errorEnvio = 'Selecciona una enfermedad del catálogo.');
+      setState(() => _errorEnvio = 'Selecciona $_una del catálogo.');
       return;
     }
     if (!_formKey.currentState!.validate()) return;
@@ -81,7 +96,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
       _errorEnvio = null;
     });
     final nombre = _enfermedadSeleccionada!.nombreComun;
-    final previas = await _service.fechasRegistradas(widget.planta.id, _enfermedadSeleccionada!.id);
+    final previas = await _service.fechasRegistradas(widget.planta.id, _enfermedadSeleccionada!.id, tipo: _tipo);
     if (!mounted) return;
 
     if (previas.contains(_fechaFormateada)) {
@@ -93,7 +108,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
           title: const Text('Registro duplicado', textAlign: TextAlign.center),
           content: Text(
             'Ya existe un registro de "$nombre" en la planta ${widget.planta.codigoPlanta} con esa fecha. '
-            'Si fue otra detección, cambia la fecha; si es otra enfermedad, elígela en la lista.',
+            'Si fue otra detección, cambia la fecha; si es otra ${_tipo.singular}, elígela en la lista.',
           ),
           actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Entendido'))],
         ),
@@ -107,7 +122,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
             context,
             titulo: '¿Es una nueva detección?',
             mensaje: '"$nombre" ya se registró en la planta ${widget.planta.codigoPlanta} hace pocos días. '
-                'Guárdalo solo si es una nueva detección de la enfermedad (reaparición).',
+                'Guárdalo solo si es una nueva detección de la ${_tipo.singular} (reaparición).',
             confirmar: 'Sí, es nueva',
             icono: Icons.event_repeat,
           )
@@ -132,6 +147,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
         enfermedadNombre: _enfermedadSeleccionada!.nombreComun,
         codigoLote: widget.lote.codigoLote,
         codigoPlanta: widget.planta.codigoPlanta,
+        tipo: _tipo,
       );
       avisarCambioDeDatos();
       if (!mounted) return;
@@ -203,18 +219,31 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _resumenSeleccion(),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<TipoAfectacion>(
+                  showSelectedIcon: false,
+                  segments: [
+                    for (final t in TipoAfectacion.values) ButtonSegment(value: t, icon: Icon(t.icono, size: 18), label: Text(t.titulo)),
+                  ],
+                  selected: {_tipo},
+                  onSelectionChanged: (v) => _cambiarTipo(v.first),
+                ),
+              ),
               const SizedBox(height: 20),
 
-              Text('Enfermedad *', style: Theme.of(context).textTheme.labelLarge),
+              Text('${_tipo.titulo} *', style: Theme.of(context).textTheme.labelLarge),
               const SizedBox(height: 6),
               FutureBuilder<List<Enfermedad>>(
                 future: _futureCatalogo,
                 builder: (context, snapshot) => EstadoAsync<List<Enfermedad>>(
                   snapshot: snapshot,
                   builder: (catalogo) => DropdownButtonFormField<Enfermedad>(
+                    key: ValueKey(_tipo), // al cambiar de tipo se reconstruye con su propio catálogo
                     value: _enfermedadSeleccionada,
                     isExpanded: true,
-                    decoration: const InputDecoration(prefixIcon: Icon(Icons.bug_report_outlined)),
+                    decoration: InputDecoration(prefixIcon: Icon(_tipo.icono)),
                     hint: const Text('Selecciona del catálogo validado'),
                     items: catalogo
                         .map((e) => DropdownMenuItem(

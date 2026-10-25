@@ -156,7 +156,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _accionPrimaria(
             icon: Icons.add_circle_outline,
             titulo: 'Registrar afectación',
-            subtitulo: 'Nuevo reporte de enfermedad por lote y planta',
+            subtitulo: 'Nuevo reporte de enfermedad o plaga por lote y planta',
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(
@@ -178,8 +178,21 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
 
           const SizedBox(height: 12),
+          _accionSecundaria(
+            icon: Icons.bug_report_outlined,
+            titulo: 'Plagas registradas',
+            subtitulo: 'Consulta de plagas por lote y planta',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const SeleccionarLoteScreen(modo: ModoSeleccionLote.plagas),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
           _infoBanner(
-            'Sprint 1: Recolección de informacion y validacion de la base de conocimientos, registro de enfermedades e historial fitosanitario',
+            'Sprint 2: gestión de plagas, tratamientos y registro de seguimiento',
           ),
         ],
       ),

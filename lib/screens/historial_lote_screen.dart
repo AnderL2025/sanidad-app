@@ -4,6 +4,7 @@ import '../models/condicion_ambiental.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
 import '../models/registro_pendiente.dart';
+import '../models/tipo_afectacion.dart';
 import '../services/cambios.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
@@ -13,6 +14,7 @@ import '../widgets/condiciones_card.dart';
 import '../widgets/nivel_badge.dart';
 import '../widgets/seccion_info.dart';
 import 'planta_detalle_screen.dart';
+import 'plagas_screen.dart';
 
 /// Historial de un lote: panel resumen (plantas, con registros, última registrada) y la
 /// lista de plantas en orden. La enfermedad se ve al entrar a cada planta.
@@ -40,7 +42,7 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
   _Filtro _filtro = _Filtro.todas;
 
   Future<_Datos> _cargar() async {
-    final pend = (await _service.obtenerPendientes()).where((r) => r.loteId == widget.lote.id).toList();
+    final pend = (await _service.obtenerPendientes(tipo: TipoAfectacion.enfermedad)).where((r) => r.loteId == widget.lote.id).toList();
     final res = await Future.wait([
       _service.obtenerPlantasPorLote(widget.lote.id),
       _service.obtenerEnfermedadesPorLote(widget.lote.id),
@@ -84,7 +86,16 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.lote.nombreLote)),
+      appBar: AppBar(
+        title: Text(widget.lote.nombreLote),
+        actions: [
+          IconButton(
+            tooltip: 'Plagas del lote',
+            icon: Icon(TipoAfectacion.plaga.icono),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlagasScreen(lote: widget.lote))),
+          ),
+        ],
+      ),
       body: FutureBuilder<_Datos>(
         future: _future,
         builder: (context, snap) {

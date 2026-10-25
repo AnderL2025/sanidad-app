@@ -6,6 +6,8 @@ class Planta {
   final String estadoPlanta;
   final int totalRegistros; // registros de enfermedad (no anulados)
   final String? ultimoRegistro; // YYYY-MM-DD
+  final int totalPlagas; // registros de plaga (no anulados)
+  final String? ultimaPlaga; // YYYY-MM-DD
 
   Planta({
     required this.id,
@@ -15,6 +17,8 @@ class Planta {
     required this.estadoPlanta,
     this.totalRegistros = 0,
     this.ultimoRegistro,
+    this.totalPlagas = 0,
+    this.ultimaPlaga,
   });
 
   factory Planta.fromJson(Map<String, dynamic> json) => Planta(
@@ -25,5 +29,7 @@ class Planta {
         estadoPlanta: json['estadoPlanta'],
         totalRegistros: (json['totalRegistros'] as num?)?.toInt() ?? 0,
         ultimoRegistro: json['ultimoRegistro'] as String?,
+        totalPlagas: (json['totalPlagas'] as num?)?.toInt() ?? 0,
+        ultimaPlaga: json['ultimaPlaga'] as String?,
       );
 }
