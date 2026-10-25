@@ -162,7 +162,7 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
             icono: Icons.history,
             hijo: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text(
-                'Eventos registrados. Se conservan siempre, aunque la planta se recupere.',
+                'Toca un evento para ver su ficha técnica.',
                 style: TextStyle(fontSize: 12, color: AppColors.textMuted),
               ),
               const SizedBox(height: 12),
@@ -173,14 +173,6 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
                   if (g != null) _abrirEnfermedad(g);
                 },
               ),
-            ]),
-          ),
-        if (grupos.isNotEmpty)
-          SeccionInfo(
-            titulo: 'Resumen por enfermedad y plaga',
-            icono: Icons.coronavirus_outlined,
-            hijo: Column(children: [
-              for (final g in grupos) Padding(padding: const EdgeInsets.only(bottom: 10), child: _TarjetaGrupo(grupo: g, onTap: () => _abrirEnfermedad(g))),
             ]),
           ),
         if (grupos.isNotEmpty) _asistente(grupos.first),
@@ -405,6 +397,13 @@ class _Eventos extends StatelessWidget {
                         TextSpan(text: '${fechaCorta(items[k].fecha)} — ', style: const TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.w600)),
                         TextSpan(text: items[k].enfermedad, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.primary)),
                       ]), style: const TextStyle(fontSize: 14.5)),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                          Text(items[k].tipo.titulo, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
+                          if (items[k].nivel != null && items[k].nivel!.isNotEmpty) NivelBadge(items[k].nivel!),
+                        ]),
+                      ),
                       if (items[k].observacion != null && items[k].observacion!.trim().isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 2),
@@ -418,6 +417,10 @@ class _Eventos extends StatelessWidget {
                     ]),
                   ),
                 ),
+                const Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: Icon(Icons.chevron_right, size: 20, color: AppColors.textMuted),
+                ),
               ]),
             ),
           ),
@@ -425,54 +428,3 @@ class _Eventos extends StatelessWidget {
     );
   }
 }
-
-class _TarjetaGrupo extends StatelessWidget {
-  final GrupoEnfermedad grupo;
-  final VoidCallback onTap;
-  const _TarjetaGrupo({required this.grupo, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final g = grupo;
-    final (fg, bg) = g.nivel != null && g.nivel!.isNotEmpty ? NivelBadge.colores(g.nivel!) : (AppColors.danger, AppColors.dangerSoft);
-    final n = g.items.length;
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.border)),
-          child: Row(children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
-              child: Icon(Icons.coronavirus_outlined, color: fg),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(g.nombre, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: AppColors.primary)),
-                if (g.cientifico != null && g.cientifico!.isNotEmpty)
-                  Text(g.cientifico!, style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.textMuted)),
-                const SizedBox(height: 6),
-                Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  if (g.nivel != null && g.nivel!.isNotEmpty) NivelBadge(g.nivel!),
-                  Text(
-                    '$n ${n == 1 ? 'detección' : 'detecciones'} · última ${fechaCorta(g.items.first.fecha)}',
-                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                  ),
-                ]),
-              ]),
-            ),
-            const Icon(Icons.chevron_right, color: AppColors.textMuted),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
