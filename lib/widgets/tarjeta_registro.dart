@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/registro_pendiente.dart';
+import '../models/severidad.dart';
 import '../models/tipo_afectacion.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
@@ -22,6 +23,10 @@ class ItemHistorial {
     this.registradoPor,
     this.tipo = TipoAfectacion.enfermedad,
     this.estado = 'REGISTRADO',
+    this.severidad,
+    this.estadoAfectacion,
+    this.tratamientos = 0,
+    this.afectacionId,
     this.pendiente = false,
     this.errorPendiente,
   });
@@ -39,6 +44,10 @@ class ItemHistorial {
   final String? registradoPor;
   final TipoAfectacion tipo; // enfermedad o plaga (el campo `enfermedad` lleva el nombre de la ficha)
   final String estado; // REGISTRADO | VALIDADO
+  final String? severidad; // LEVE | MODERADA | SEVERA (la actual)
+  final String? estadoAfectacion; // ABIERTA | EN_SEGUIMIENTO | RESUELTA (lo calcula el servidor)
+  final int tratamientos;
+  final int? afectacionId;
   final bool pendiente; // guardado solo en este teléfono
   final String? errorPendiente;
 
@@ -59,11 +68,16 @@ class ItemHistorial {
         observacion: a.observacion,
         registradoPor: a.registradoPor,
         estado: a.estadoRegistro,
+        severidad: a.severidad,
+        estadoAfectacion: a.estado,
+        tratamientos: a.tratamientos,
+        afectacionId: a.registroId,
       );
 
   factory ItemHistorial.dePendiente(RegistroPendiente r) => ItemHistorial(
         tipo: r.tipo,
-        fecha: r.fechaDeteccion,
+        fecha: fechaEcuador(r.fechaDeteccion),
+        severidad: r.severidad,
         enfermedad: r.enfermedadNombre,
         codigo: r.enfermedadId,
         plantaId: r.plantaId,
@@ -144,6 +158,8 @@ class TarjetaRegistro extends StatelessWidget {
                     if (mostrarLote && i.codigoLote != null)
                       _Chip(icono: Icons.grass, texto: i.nombreLote != null ? '${i.nombreLote} · ${i.codigoLote}' : i.codigoLote!),
                     _estado(),
+                    if (!i.pendiente && i.severidad != null) _severidad(),
+                    if (!i.pendiente && i.estadoAfectacion != null) _estadoAfectacion(),
                   ],
                 ),
                 if (i.observacion != null && i.observacion!.trim().isNotEmpty) ...[
@@ -183,6 +199,26 @@ class TarjetaRegistro extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Widget _severidad() {
+    final sev = Severidad.deClave(item.severidad);
+    final (fg, bg) = switch (sev) {
+      Severidad.severa => (AppColors.danger, AppColors.dangerSoft),
+      Severidad.moderada => (const Color(0xFF92400E), const Color(0xFFFEF3C7)),
+      _ => (AppColors.secondaryDark, AppColors.primarySoft),
+    };
+    return _Chip(icono: Icons.speed, texto: 'Severidad ${sev?.etiqueta.toLowerCase() ?? item.severidad}', fg: fg, bg: bg);
+  }
+
+  Widget _estadoAfectacion() {
+    final e = item.estadoAfectacion;
+    final (fg, bg, ic) = switch (e) {
+      'RESUELTA' => (AppColors.secondaryDark, AppColors.primarySoft, Icons.task_alt),
+      'EN_SEGUIMIENTO' => (const Color(0xFF1D4ED8), const Color(0xFFDBEAFE), Icons.track_changes),
+      _ => (const Color(0xFF92400E), const Color(0xFFFEF3C7), Icons.pending_actions),
+    };
+    return _Chip(icono: ic, texto: etiquetaEstadoAfectacion(e), fg: fg, bg: bg);
   }
 
   Widget _estado() {

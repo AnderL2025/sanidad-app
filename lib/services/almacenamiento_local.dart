@@ -7,7 +7,7 @@ import '../models/tipo_afectacion.dart';
 
 /// Almacenamiento local en SQLite (Sprint 3). Una sola base en el teléfono con:
 ///  - `registros_pendientes`: afectaciones guardadas sin conexión, a la espera de enviarse.
-///    Un índice único impide guardar dos veces el mismo evento (usuario + tipo + planta + ficha + fecha).
+///    Cada pendiente lleva un uuid que se envía como id_cliente, así reintentar no duplica el registro.
 ///  - `registros_enfermedad`: copia local de los registros del servidor, para consultar el
 ///    historial de plantas y lotes sin internet.
 ///  - `cache_get`: última respuesta de las demás consultas (lotes, plantas, catálogo…).
@@ -27,7 +27,7 @@ class AlmacenamientoLocal {
     final ruta = '${await getDatabasesPath()}/sanidad_local.db';
     final db = await openDatabase(
       ruta,
-      version: 2,
+      version: 3,
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE registros_pendientes (
@@ -43,10 +43,10 @@ class AlmacenamientoLocal {
             observacion TEXT NOT NULL,
             creado_en TEXT NOT NULL,
             error TEXT,
-            tipo TEXT NOT NULL DEFAULT 'ENFERMEDAD'
+            tipo TEXT NOT NULL DEFAULT 'ENFERMEDAD',
+            severidad TEXT NOT NULL DEFAULT 'MODERADA',
+            catalogo_id INTEGER NOT NULL DEFAULT 0
           )''');
-        await db.execute(
-            'CREATE UNIQUE INDEX ux_pendiente_evento ON registros_pendientes (usuario_id, tipo, planta_id, enfermedad_id, fecha_deteccion)');
         await db.execute('''
           CREATE TABLE registros_enfermedad (
             registro_id INTEGER PRIMARY KEY,
@@ -66,8 +66,16 @@ class AlmacenamientoLocal {
           await db.execute("ALTER TABLE registros_pendientes ADD COLUMN tipo TEXT NOT NULL DEFAULT 'ENFERMEDAD'");
           await db.execute("ALTER TABLE registros_enfermedad ADD COLUMN tipo TEXT NOT NULL DEFAULT 'ENFERMEDAD'");
           await db.execute('DROP INDEX IF EXISTS ux_pendiente_evento');
-          await db.execute(
-              'CREATE UNIQUE INDEX ux_pendiente_evento ON registros_pendientes (usuario_id, tipo, planta_id, enfermedad_id, fecha_deteccion)');
+        }
+        // v2 → v3 (contrato final con el ERP): los pendientes llevan severidad y el id de la ficha;
+        // ya no hay índice único por fecha (una planta puede tener nuevas detecciones) porque cada
+        // pendiente lleva su uuid. La copia local de registros usaba otro formato: se descarta y se vuelve a descargar.
+        if (anterior < 3) {
+          await db.execute("ALTER TABLE registros_pendientes ADD COLUMN severidad TEXT NOT NULL DEFAULT 'MODERADA'");
+          await db.execute('ALTER TABLE registros_pendientes ADD COLUMN catalogo_id INTEGER NOT NULL DEFAULT 0');
+          await db.execute('DROP INDEX IF EXISTS ux_pendiente_evento');
+          await db.delete('registros_enfermedad');
+          await db.delete('cache_get');
         }
       },
     );
@@ -111,6 +119,8 @@ class AlmacenamientoLocal {
         'creado_en': r.creadoEn,
         'error': r.error,
         'tipo': r.tipo.clave,
+        'severidad': r.severidad,
+        'catalogo_id': r.catalogoId,
       };
 
   RegistroPendiente _dePila(Map<String, Object?> f) => RegistroPendiente(
@@ -127,6 +137,8 @@ class AlmacenamientoLocal {
         creadoEn: f['creado_en'] as String,
         error: f['error'] as String?,
         tipo: TipoAfectacion.deClave(f['tipo'] as String?),
+        severidad: (f['severidad'] as String?) ?? 'MODERADA',
+        catalogoId: (f['catalogo_id'] as int?) ?? 0,
       );
 
   Future<int> _insertar(DatabaseExecutor db, RegistroPendiente r) =>
@@ -144,7 +156,7 @@ class AlmacenamientoLocal {
     return Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM registros_pendientes WHERE usuario_id = ?', [usuarioId])) ?? 0;
   }
 
-  /// Guarda el pendiente. Devuelve false si ya había uno igual (mismo usuario, tipo, planta, ficha y fecha).
+  /// Guarda el pendiente. Devuelve false si ya existía (mismo uuid).
   Future<bool> agregarPendiente(RegistroPendiente r) async => await _insertar(await _base, r) > 0;
 
   Future<void> actualizarPendiente(RegistroPendiente r) async {

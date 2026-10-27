@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
+import '../models/severidad.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/agrupar_enfermedades.dart';
@@ -27,10 +28,7 @@ class _SeguimientoPlantaScreenState extends State<SeguimientoPlantaScreen> {
   final _service = SanidadService();
   late Future<List<ItemHistorial>> _future = _cargar();
 
-  Future<List<ItemHistorial>> _cargar() async {
-    await _service.cargarReinspeccion();
-    return _datos();
-  }
+  Future<List<ItemHistorial>> _cargar() => _datos();
 
   Future<List<ItemHistorial>> _datos() async =>
       ((await _service.obtenerHistorialPorPlanta(widget.planta.id)).map(ItemHistorial.deServidor).toList())
@@ -90,7 +88,7 @@ class _SeguimientoPlantaScreenState extends State<SeguimientoPlantaScreen> {
 
   Widget _contenido(List<ItemHistorial> items) {
     final grupos = agruparPorEnfermedad(items);
-    final reins = calcularReinspeccion(items.isEmpty ? null : items.first.fecha);
+    final activas = items.where((i) => estadoActivo(i.estadoAfectacion)).toList();
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
@@ -112,7 +110,7 @@ class _SeguimientoPlantaScreenState extends State<SeguimientoPlantaScreen> {
             ),
           ]),
         ),
-        if (reins == null)
+        if (items.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 40),
             child: Column(children: [
@@ -124,7 +122,7 @@ class _SeguimientoPlantaScreenState extends State<SeguimientoPlantaScreen> {
             ]),
           )
         else ...[
-          _Reinspeccion(r: reins),
+          _Estado(activas: activas, total: items.length),
           SeccionInfo(
             titulo: 'Seguimiento por enfermedad y plaga',
             icono: Icons.track_changes,
@@ -139,7 +137,7 @@ class _SeguimientoPlantaScreenState extends State<SeguimientoPlantaScreen> {
               fondo: AppColors.surfaceTonal,
               borde: AppColors.surfaceTonal,
               child: Text(
-                'Registrar cada reinspección con su resultado (persiste, mejora o se controló) y los tratamientos aplicados, para ver la evolución completa de cada caso.',
+                'Registrar desde la app los tratamientos aplicados y cada reinspección con su resultado (mejoró, sin cambios, empeoró, controlada o descartada). La fecha de la próxima reinspección la planifica el docente en el ERP.',
                 style: TextStyle(fontSize: 12.5, height: 1.4),
               ),
             ),
@@ -150,17 +148,19 @@ class _SeguimientoPlantaScreenState extends State<SeguimientoPlantaScreen> {
   }
 }
 
-class _Reinspeccion extends StatelessWidget {
-  final Reinspeccion r;
-  const _Reinspeccion({required this.r});
+class _Estado extends StatelessWidget {
+  final List<ItemHistorial> activas;
+  final int total;
+  const _Estado({required this.activas, required this.total});
 
   @override
   Widget build(BuildContext context) {
-    final (fg, bg, borde, icono) = switch (r.estado) {
-      EstadoReinspeccion.vencida => (AppColors.danger, AppColors.dangerSoft, const Color(0xFFFECACA), Icons.event_busy),
-      EstadoReinspeccion.hoy => (const Color(0xFF92400E), const Color(0xFFFFFBEB), const Color(0xFFFCD34D), Icons.notification_important_outlined),
-      EstadoReinspeccion.alDia => (AppColors.primaryLight, AppColors.primarySoft, AppColors.primarySoft, Icons.event_available_outlined),
-    };
+    final hay = activas.isNotEmpty;
+    final sinTratar = activas.where((i) => i.estadoAfectacion == 'ABIERTA').length;
+    final enSeg = activas.length - sinTratar;
+    final (fg, bg, borde, icono) = hay
+        ? (const Color(0xFF92400E), const Color(0xFFFFFBEB), const Color(0xFFFCD34D), Icons.notification_important_outlined)
+        : (AppColors.primaryLight, AppColors.primarySoft, AppColors.primarySoft, Icons.task_alt);
     return Padding(
       padding: const EdgeInsets.only(top: 14),
       child: Panel(
@@ -170,15 +170,23 @@ class _Reinspeccion extends StatelessWidget {
           Row(children: [
             Icon(icono, color: fg),
             const SizedBox(width: 10),
-            Expanded(child: Text('Reinspección: ${r.texto}', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: fg))),
+            Expanded(
+              child: Text(
+                hay ? '${activas.length} ${activas.length == 1 ? 'afectación activa' : 'afectaciones activas'}' : 'Todo controlado',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: fg),
+              ),
+            ),
           ]),
           const SizedBox(height: 8),
-          Text('Fecha sugerida: ${fechaCortaDt(r.proxima)}', style: const TextStyle(fontWeight: FontWeight.w700)),
-          Text('Última detección: ${fechaCorta(r.ultima)} (${haceCuanto(r.ultima)})', style: const TextStyle(fontSize: 13)),
+          if (hay) ...[
+            if (sinTratar > 0) Text('$sinTratar sin tratar', style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (enSeg > 0) Text('$enSeg en seguimiento', style: const TextStyle(fontWeight: FontWeight.w700)),
+          ] else
+            Text('Las $total ${total == 1 ? 'detección está resuelta' : 'detecciones están resueltas'} (controladas o descartadas).', style: const TextStyle(fontSize: 13)),
           const SizedBox(height: 8),
-          Text(
-            'Se sugiere volver a inspeccionar a los $diasReinspeccion días de la última detección (valor definido por el docente). La fecha real la decide el técnico.',
-            style: const TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.35),
+          const Text(
+            'El estado lo calcula el sistema a partir de los tratamientos y reinspecciones registrados. La fecha de la próxima reinspección la define el ERP.',
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.35),
           ),
         ]),
       ),
@@ -221,6 +229,9 @@ class _Evolucion extends StatelessWidget {
         _Dato('Primera vez', fechaCorta(primera)),
         _Dato('Última vez', '${fechaCorta(ultima)} (${haceCuanto(ultima)})'),
         if (n > 1) _Dato('Reapariciones', '${n - 1}'),
+        _Dato('Estado actual', etiquetaEstadoAfectacion(g.items.first.estadoAfectacion)),
+        if (g.items.first.severidad != null) _Dato('Severidad', Severidad.deClave(g.items.first.severidad)?.etiqueta ?? g.items.first.severidad!),
+        _Dato('Tratamientos', '${g.items.fold<int>(0, (a, i) => a + i.tratamientos)}'),
         if (intervalos.isNotEmpty) ...[
           const SizedBox(height: 10),
           const Text('Tiempo entre detecciones', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.textMuted)),

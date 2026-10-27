@@ -3,6 +3,7 @@ import '../models/tipo_afectacion.dart';
 import '../models/registro_pendiente.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/fecha.dart';
 
 /// Registros guardados en el dispositivo que aún no llegan al servidor.
 class PendientesScreen extends StatefulWidget {
@@ -94,7 +95,7 @@ class _PendientesScreenState extends State<PendientesScreen> {
                               children: [
                                 Text('${r.tipo.titulo} · ${r.enfermedadNombre}', style: const TextStyle(fontWeight: FontWeight.w700)),
                                 const SizedBox(height: 4),
-                                Text('Planta ${r.codigoPlanta} · Lote ${r.codigoLote} · ${r.fechaDeteccion}',
+                                Text('Planta ${r.codigoPlanta} · Lote ${r.codigoLote} · ${fechaCorta(fechaEcuador(r.fechaDeteccion))}',
                                     style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                                 const SizedBox(height: 4),
                                 Text(r.observacion, maxLines: 3, overflow: TextOverflow.ellipsis),

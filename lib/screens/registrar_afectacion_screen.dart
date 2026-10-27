@@ -2,7 +2,8 @@ import '../theme/app_theme.dart';
 import '../widgets/dialogo_eliminar.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import '../utils/seguimiento.dart';
+import '../utils/fecha.dart';
+import '../models/severidad.dart';
 import '../services/cambios.dart';
 import 'package:http/http.dart' as http;
 import '../models/lote.dart';
@@ -37,6 +38,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
   late TipoAfectacion _tipo = widget.tipoInicial;
   late Future<List<Enfermedad>> _futureCatalogo;
   Enfermedad? _enfermedadSeleccionada;
+  Severidad? _severidad;
   DateTime _fechaDeteccion = _hoyEcuador();
   bool _enviando = false;
   String? _errorEnvio;
@@ -44,7 +46,6 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
   @override
   void initState() {
     super.initState();
-    _service.cargarReinspeccion();
     _futureCatalogo = _service.obtenerCatalogo(_tipo);
   }
 
@@ -89,6 +90,10 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
       setState(() => _errorEnvio = 'Selecciona $_una del catálogo.');
       return;
     }
+    if (_severidad == null) {
+      setState(() => _errorEnvio = 'Indica la severidad observada.');
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
 
     setState(() {
@@ -96,42 +101,12 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
       _errorEnvio = null;
     });
     final nombre = _enfermedadSeleccionada!.nombreComun;
-    final previas = await _service.fechasRegistradas(widget.planta.id, _enfermedadSeleccionada!.id, tipo: _tipo);
-    if (!mounted) return;
-
-    if (previas.contains(_fechaFormateada)) {
-      setState(() => _enviando = false);
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          icon: const Icon(Icons.content_copy_outlined, color: AppColors.danger, size: 32),
-          title: const Text('Registro duplicado', textAlign: TextAlign.center),
-          content: Text(
-            'Ya existe un registro de "$nombre" en la planta ${widget.planta.codigoPlanta} con esa fecha. '
-            'Si fue otra detección, cambia la fecha; si es otra ${_tipo.singular}, elígela en la lista.',
-          ),
-          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Entendido'))],
-        ),
-      );
-      return;
-    }
-
-    final reciente = previas.any((f) => diasEntre(f, _fechaFormateada).abs() <= diasReinspeccion);
-    final seguro = reciente
-        ? await confirmarAccion(
-            context,
-            titulo: '¿Es una nueva detección?',
-            mensaje: '"$nombre" ya se registró en la planta ${widget.planta.codigoPlanta} hace pocos días. '
-                'Guárdalo solo si es una nueva detección de la ${_tipo.singular} (reaparición).',
-            confirmar: 'Sí, es nueva',
-            icono: Icons.event_repeat,
-          )
-        : await confirmarAccion(
-            context,
-            titulo: '¿Seguro que deseas guardar el registro?',
-            mensaje: 'Se registrará "$nombre" en la planta ${widget.planta.codigoPlanta}.',
-            icono: Icons.save_outlined,
-          );
+    final seguro = await confirmarAccion(
+      context,
+      titulo: '¿Seguro que deseas guardar el registro?',
+      mensaje: 'Se registrará "$nombre" (severidad ${_severidad!.etiqueta.toLowerCase()}) en la planta ${widget.planta.codigoPlanta}.',
+      icono: Icons.save_outlined,
+    );
     if (!seguro || !mounted) {
       if (mounted) setState(() => _enviando = false);
       return;
@@ -141,8 +116,10 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
       final resultado = await _service.registrarAfectacion(
         loteId: widget.lote.id,
         plantaId: widget.planta.id,
+        catalogoId: _enfermedadSeleccionada!.catalogoId,
         enfermedadId: _enfermedadSeleccionada!.id,
-        fechaDeteccion: _fechaFormateada,
+        severidad: _severidad!,
+        fechaDeteccion: instanteParaServidor(_fechaDeteccion),
         observacion: _observacionCtrl.text.trim(),
         enfermedadNombre: _enfermedadSeleccionada!.nombreComun,
         codigoLote: widget.lote.codigoLote,
@@ -265,6 +242,23 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
                   style: TextStyle(fontStyle: FontStyle.italic, fontSize: 12, color: AppColors.textMuted),
                 ),
               ],
+
+              const SizedBox(height: 20),
+              Text('Severidad *', style: Theme.of(context).textTheme.labelLarge),
+              const SizedBox(height: 6),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<Severidad>(
+                  showSelectedIcon: false,
+                  emptySelectionAllowed: true,
+                  segments: [for (final v in Severidad.values) ButtonSegment(value: v, label: Text(v.etiqueta))],
+                  selected: _severidad == null ? <Severidad>{} : {_severidad!},
+                  onSelectionChanged: (v) => setState(() {
+                    _severidad = v.isEmpty ? null : v.first;
+                    _errorEnvio = null;
+                  }),
+                ),
+              ),
 
               const SizedBox(height: 20),
               Text('Fecha de detección *', style: Theme.of(context).textTheme.labelLarge),

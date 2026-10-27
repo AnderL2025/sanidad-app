@@ -6,10 +6,16 @@ import '../config/api_config.dart';
 import 'almacenamiento_local.dart';
 import 'auth_service.dart';
 
-/// 10.0.2.2 apunta al localhost de tu PC desde el emulador Android.
-/// En un dispositivo físico, usa la IP de tu máquina en la red local.
+/// Cliente HTTP con la sesión del usuario. Se usa para dos servidores:
+///  - `ApiClient()`      → backend de Sanidad (puerto 3007).
+///  - `ApiClient.erp()`  → ERP agronómico (puerto 3006): lotes, plantas, tareas, insumos.
+/// Ambos reciben el mismo `Authorization: Bearer`; si responden 401 se renueva la sesión una vez.
 class ApiClient {
-  static const String baseUrl = ApiConfig.sanidadBase;
+  ApiClient() : baseUrl = ApiConfig.sanidadBase, _prefijoCache = '';
+  ApiClient.erp() : baseUrl = ApiConfig.erpBase, _prefijoCache = 'erp:';
+
+  final String baseUrl;
+  final String _prefijoCache;
 
   Future<Map<String, String>> _headers({bool conContentType = false}) async {
     final token = await AuthService.instance.obtenerToken();
@@ -25,19 +31,27 @@ class ApiClient {
   static bool esErrorDeRed(Object e) =>
       e is SocketException || e is http.ClientException || e is TimeoutException;
 
+  /// Envía la petición; ante un 401 renueva la sesión (refresh token) y la repite una sola vez.
+  Future<http.Response> _enviar(Future<http.Response> Function(Map<String, String> h) peticion, {bool conContentType = false}) async {
+    var res = await peticion(await _headers(conContentType: conContentType)).timeout(_timeout);
+    if (res.statusCode == 401 && await AuthService.instance.refrescar()) {
+      res = await peticion(await _headers(conContentType: conContentType)).timeout(_timeout);
+    }
+    return res;
+  }
+
   /// GET con caché local: si va bien, guarda la respuesta; si no hay red,
   /// devuelve la última respuesta guardada (si existe).
   Future<dynamic> get(String path, {bool usarCache = true}) async {
+    final clave = '$_prefijoCache$path';
     try {
-      final res = await http
-          .get(Uri.parse('$baseUrl$path'), headers: await _headers())
-          .timeout(_timeout);
+      final res = await _enviar((h) => http.get(Uri.parse('$baseUrl$path'), headers: h));
       final decoded = _handle(res);
-      if (usarCache) await AlmacenamientoLocal.instance.guardarCache(path, res.body);
+      if (usarCache) await AlmacenamientoLocal.instance.guardarCache(clave, res.body);
       return decoded;
     } catch (e) {
       if (usarCache && esErrorDeRed(e)) {
-        final guardado = await AlmacenamientoLocal.instance.leerCache(path);
+        final guardado = await AlmacenamientoLocal.instance.leerCache(clave);
         if (guardado != null && guardado.isNotEmpty) return jsonDecode(guardado);
       }
       rethrow;
@@ -45,24 +59,12 @@ class ApiClient {
   }
 
   Future<dynamic> post(String path, Map<String, dynamic> body) async {
-    final res = await http
-        .post(
-          Uri.parse('$baseUrl$path'),
-          headers: await _headers(conContentType: true),
-          body: jsonEncode(body),
-        )
-        .timeout(_timeout);
+    final res = await _enviar((h) => http.post(Uri.parse('$baseUrl$path'), headers: h, body: jsonEncode(body)), conContentType: true);
     return _handle(res);
   }
 
   Future<dynamic> patch(String path, Map<String, dynamic> body) async {
-    final res = await http
-        .patch(
-          Uri.parse('$baseUrl$path'),
-          headers: await _headers(conContentType: true),
-          body: jsonEncode(body),
-        )
-        .timeout(_timeout);
+    final res = await _enviar((h) => http.patch(Uri.parse('$baseUrl$path'), headers: h, body: jsonEncode(body)), conContentType: true);
     return _handle(res);
   }
 

@@ -14,7 +14,7 @@ class AuthException implements Exception {
   String toString() => message;
 }
 
-/// Login y sesión contra backend-login-master (puerto 3001).
+/// Login y sesión contra backend-login (puerto 3001).
 /// Separado de ApiClient porque vive en otro backend/puerto.
 class AuthService {
   AuthService._();
@@ -27,7 +27,7 @@ class AuthService {
   static const _kRefreshToken = 'refresh_token';
   static const _kUsuario = 'usuario_sesion';
 
-  Future<UsuarioSesion> login(String cedula, String password) async {
+  Future<UsuarioSesion> login(String correo, String password) async {
     final http.Response res;
     try {
       res = await http
@@ -35,7 +35,7 @@ class AuthService {
             Uri.parse('$_authBaseUrl/auth/login'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
-              'ruc': cedula, // el login actual acepta cédula (10) o RUC (13) bajo esta clave
+              'correo': correo,
               'password': password,
               'cliente': 'movil',
               'dispositivo': 'App Sanidad Flutter',
@@ -62,6 +62,9 @@ class AuthService {
       throw AuthException(mensaje);
     }
 
+    if (decoded['debe_cambiar_clave'] == true) {
+      throw AuthException('Tu cuenta debe cambiar la contraseña. Hazlo en el sistema web y vuelve a entrar.');
+    }
     final accessToken = decoded['access_token'] as String;
     final refreshToken = decoded['refresh_token'] as String?;
     final usuario = UsuarioSesion.fromJson(decoded['usuario'] as Map<String, dynamic>);
@@ -73,6 +76,36 @@ class AuthService {
     await _storage.write(key: _kUsuario, value: jsonEncode(usuario.toJson()));
 
     return usuario;
+  }
+
+  static Future<bool>? _renovando;
+
+  /// Renueva la sesión con el refresh token (el par anterior deja de servir). false si no se pudo.
+  /// Varias peticiones que reciben 401 a la vez comparten una sola renovación.
+  Future<bool> refrescar() => _renovando ??= _renovar().whenComplete(() => _renovando = null);
+
+  Future<bool> _renovar() async {
+    try {
+      final refresh = await _storage.read(key: _kRefreshToken);
+      if (refresh == null) return false;
+      final res = await http
+          .post(
+            Uri.parse('$_authBaseUrl/auth/refresh'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'refresh_token': refresh}),
+          )
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode < 200 || res.statusCode >= 300) return false;
+      final d = jsonDecode(res.body) as Map<String, dynamic>;
+      final acceso = d['access_token'] as String?;
+      if (acceso == null) return false;
+      await _storage.write(key: _kAccessToken, value: acceso);
+      final nuevo = d['refresh_token'] as String?;
+      if (nuevo != null) await _storage.write(key: _kRefreshToken, value: nuevo);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> logout() async {

@@ -15,11 +15,13 @@ class RegistroPendiente {
     required this.fechaDeteccion,
     required this.observacion,
     required this.creadoEn,
+    this.severidad = 'MODERADA',
+    this.catalogoId = 0,
     this.error,
     this.tipo = TipoAfectacion.enfermedad,
   });
 
-  final String localId; // identificador local (no existe en el servidor)
+  final String localId; // uuid: se envía como id_cliente para que reintentar no duplique el registro
   final int usuarioId; // dueño del registro: solo él lo ve y lo sincroniza
   final int loteId;
   final int plantaId;
@@ -27,9 +29,11 @@ class RegistroPendiente {
   final String enfermedadNombre;
   final String codigoLote;
   final String codigoPlanta;
-  final String fechaDeteccion; // YYYY-MM-DD
+  final String fechaDeteccion; // instante ISO-8601 (UTC) en que se detectó en campo
   final String observacion;
   final String creadoEn; // ISO-8601
+  final String severidad; // LEVE | MODERADA | SEVERA
+  final int catalogoId; // id de la ficha en fito_catalogo
   final String? error; // motivo si el servidor lo rechazó (queda para revisión)
   final TipoAfectacion tipo; // enfermedad o plaga (enfermedadId/enfermedadNombre llevan la ficha elegida)
 
@@ -45,6 +49,8 @@ class RegistroPendiente {
         fechaDeteccion: fechaDeteccion,
         observacion: observacion,
         creadoEn: creadoEn,
+        severidad: severidad,
+        catalogoId: catalogoId,
         error: mensaje,
         tipo: tipo,
       );
@@ -61,6 +67,8 @@ class RegistroPendiente {
         fechaDeteccion: j['fechaDeteccion'] as String,
         observacion: j['observacion']?.toString() ?? '',
         creadoEn: j['creadoEn']?.toString() ?? '',
+        severidad: j['severidad']?.toString() ?? 'MODERADA',
+        catalogoId: (j['catalogoId'] as num?)?.toInt() ?? 0,
         error: j['error']?.toString(),
         tipo: TipoAfectacion.deClave(j['tipo']?.toString()),
       );
@@ -77,6 +85,8 @@ class RegistroPendiente {
         'fechaDeteccion': fechaDeteccion,
         'observacion': observacion,
         'creadoEn': creadoEn,
+        'severidad': severidad,
+        'catalogoId': catalogoId,
         'error': error,
         'tipo': tipo.clave,
       };

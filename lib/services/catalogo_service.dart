@@ -94,6 +94,13 @@ class CatalogoService {
     };
   }
 
+  /// Ante un 401 renueva la sesión (refresh token) y repite la petición una vez.
+  Future<http.Response> _conRefresco(Future<http.Response> Function() peticion) async {
+    var r = await peticion();
+    if (r.statusCode == 401 && await AuthService.instance.refrescar()) r = await peticion();
+    return r;
+  }
+
   dynamic _procesar(http.Response r) {
     if (r.statusCode >= 200 && r.statusCode < 300) {
       return r.body.isEmpty ? null : jsonDecode(utf8.decode(r.bodyBytes));
@@ -137,7 +144,7 @@ class CatalogoService {
   Future<(dynamic, bool)> _leer(String path) async {
     final clave = 'catalogo$path';
     try {
-      final r = await http.get(Uri.parse('$_base$path'), headers: await _headers()).timeout(_timeout);
+      final r = await _conRefresco(() async => http.get(Uri.parse('$_base$path'), headers: await _headers()).timeout(_timeout));
       final data = _procesar(r);
       unawaited(AlmacenamientoLocal.instance.guardarCache(clave, utf8.decode(r.bodyBytes)));
       return (data, false);
@@ -176,22 +183,22 @@ class CatalogoService {
       (await listarConEstado(ruta, inactivos: inactivos)).items;
 
   Future<FichaCatalogo> crear(String ruta, Map<String, dynamic> body) => _escribir(() async {
-        final r = await http
+        final r = await _conRefresco(() async => http
             .post(Uri.parse('$_base/$ruta'), headers: await _headers(), body: jsonEncode(body))
-            .timeout(_timeout);
+            .timeout(_timeout));
         return FichaCatalogo.fromJson(_procesar(r));
       });
 
   Future<FichaCatalogo> editar(String ruta, int id, Map<String, dynamic> body) => _escribir(() async {
-        final r = await http
+        final r = await _conRefresco(() async => http
             .patch(Uri.parse('$_base/$ruta/$id'), headers: await _headers(), body: jsonEncode(body))
-            .timeout(_timeout);
+            .timeout(_timeout));
         return FichaCatalogo.fromJson(_procesar(r));
       });
 
   /// Elimina la ficha: en la BD queda INACTIVA y deja de verse en la app.
   Future<void> eliminar(String ruta, int id) => _escribir(() async {
-        final r = await http.delete(Uri.parse('$_base/$ruta/$id'), headers: await _headers()).timeout(_timeout);
+        final r = await _conRefresco(() async => http.delete(Uri.parse('$_base/$ruta/$id'), headers: await _headers()).timeout(_timeout));
         _procesar(r);
       });
 

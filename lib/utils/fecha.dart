@@ -86,3 +86,27 @@ int diasDesde(String? iso) {
   final d = DateTime(hoy.year, hoy.month, hoy.day).difference(f).inDays;
   return d < 0 ? 0 : d;
 }
+
+/// Fecha (YYYY-MM-DD) de un instante ISO-8601 según la hora de Ecuador (UTC-5, sin horario de verano).
+/// Si ya viene como fecha sin hora se devuelve igual. Así un registro de las 10 p. m. no "salta" al día siguiente.
+String? fechaEcuador(String? iso) {
+  if (iso == null || iso.isEmpty) return null;
+  if (iso.length <= 10 || !iso.contains('T')) return iso.length >= 10 ? iso.substring(0, 10) : iso;
+  final d = DateTime.tryParse(iso);
+  if (d == null) return iso.substring(0, 10);
+  final e = d.toUtc().subtract(const Duration(hours: 5));
+  return '${e.year.toString().padLeft(4, '0')}-${e.month.toString().padLeft(2, '0')}-${e.day.toString().padLeft(2, '0')}';
+}
+
+/// Instante (UTC, ISO-8601) para enviar al servidor a partir del día elegido (hora de Ecuador).
+/// Hoy → la hora actual; otro día → mediodía de Ecuador.
+String instanteParaServidor(DateTime diaEcuador) {
+  final ahora = DateTime.now().toUtc();
+  final e = ahora.subtract(const Duration(hours: 5));
+  final esHoy = e.year == diaEcuador.year && e.month == diaEcuador.month && e.day == diaEcuador.day;
+  final utc = esHoy ? ahora : DateTime.utc(diaEcuador.year, diaEcuador.month, diaEcuador.day, 17);
+  return utc.toIso8601String();
+}
+
+/// Como [fechaEcuador], para valores que pueden venir nulos o numéricos (resúmenes del servidor).
+String? fechaCortaIso(dynamic v) => v == null ? null : fechaEcuador(v.toString());

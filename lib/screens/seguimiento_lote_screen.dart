@@ -2,19 +2,17 @@ import 'package:flutter/material.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
-import '../services/api_client.dart';
-import '../services/auth_service.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
 import '../utils/orden.dart';
 import '../utils/seguimiento.dart';
-import '../widgets/dialogo_eliminar.dart';
 import '../widgets/nivel_badge.dart';
 import 'seguimiento_planta_screen.dart';
 
-/// Seguimiento de un lote: las plantas con registros de enfermedad ordenadas por
-/// urgencia de reinspección (vencidas primero).
+/// Seguimiento de un lote: las plantas con afectaciones, primero las que tienen algo activo
+/// (sin tratar antes que en seguimiento). El estado lo calcula el servidor; las fechas de
+/// reinspección las planifica el docente en el ERP.
 class SeguimientoLoteScreen extends StatefulWidget {
   final Lote lote;
   const SeguimientoLoteScreen({super.key, required this.lote});
@@ -30,80 +28,21 @@ class _Datos {
 }
 
 class _Fila {
-  _Fila(this.planta, this.registros, this.reins);
+  _Fila(this.planta, this.registros);
   final Planta planta;
   final List<AfectacionEnfermedad> registros; // del más reciente al más antiguo
-  final Reinspeccion reins;
+
+  int get sinTratar => registros.where((r) => r.estado == 'ABIERTA').length;
+  int get enSeguimiento => registros.where((r) => r.estado == 'EN_SEGUIMIENTO').length;
+  int get activas => sinTratar + enSeguimiento;
+  String? get ultima => registros.first.fechaDeteccion;
 }
 
 class _SeguimientoLoteScreenState extends State<SeguimientoLoteScreen> {
   final _service = SanidadService();
   late Future<_Datos> _future = _cargar();
-  bool _puedeEditar = false;
-
-  @override
-  void initState() {
-    super.initState();
-    AuthService.instance.obtenerUsuarioActual().then((u) {
-      if (mounted && u != null) setState(() => _puedeEditar = u.puedeEditarCatalogo);
-    });
-  }
-
-  /// Solo docente/administrador: define cada cuántos días se sugiere reinspeccionar.
-  Future<void> _definirDias() async {
-    final ctrl = TextEditingController(text: '$diasReinspeccion');
-    final nuevo = await showDialog<int>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.event_repeat, color: AppColors.primary, size: 32),
-        title: const Text('Días de reinspección', textAlign: TextAlign.center),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Se sugerirá reinspeccionar cada planta con registros pasados estos días desde su última detección. Aplica a toda la granja.',
-              style: TextStyle(fontSize: 13)),
-          const SizedBox(height: 12),
-          TextField(
-            controller: ctrl,
-            keyboardType: TextInputType.number,
-            autofocus: true,
-            decoration: const InputDecoration(labelText: 'Días (1 a 365)', border: OutlineInputBorder()),
-          ),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          FilledButton(
-            onPressed: () {
-              final d = int.tryParse(ctrl.text.trim());
-              if (d == null || d < 1 || d > 365) return;
-              Navigator.pop(ctx, d);
-            },
-            child: const Text('Continuar'),
-          ),
-        ],
-      ),
-    );
-    if (nuevo == null || nuevo == diasReinspeccion || !mounted) return;
-    final seguro = await confirmarAccion(
-      context,
-      titulo: '¿Seguro que deseas cambiar la reinspección?',
-      mensaje: 'Pasará de $diasReinspeccion a $nuevo días para toda la granja. Queda registrado en la auditoría.',
-      icono: Icons.event_repeat,
-    );
-    if (!seguro || !mounted) return;
-    final mensajero = ScaffoldMessenger.of(context);
-    try {
-      await _service.definirReinspeccion(nuevo);
-      if (!mounted) return;
-      mensajero.showSnackBar(SnackBar(content: Text('Reinspección cada $nuevo días.')));
-      setState(() {});
-    } on ApiException catch (e) {
-      mensajero.showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
-      mensajero.showSnackBar(const SnackBar(content: Text('No se pudo guardar: sin conexión con el servidor.')));
-    }
-  }
 
   Future<_Datos> _cargar() async {
-    await _service.cargarReinspeccion();
     final r = await Future.wait([
       _service.obtenerPlantasPorLote(widget.lote.id),
       _service.obtenerHistorialPorLote(widget.lote.id),
@@ -125,12 +64,7 @@ class _SeguimientoLoteScreenState extends State<SeguimientoLoteScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Seguimiento · ${widget.lote.nombreLote}'),
-        actions: [
-          if (_puedeEditar) IconButton(tooltip: 'Días de reinspección', icon: const Icon(Icons.tune), onPressed: _definirDias),
-        ],
-      ),
+      appBar: AppBar(title: Text('Seguimiento · ${widget.lote.nombreLote}')),
       body: FutureBuilder<_Datos>(
         future: _future,
         builder: (context, snap) {
@@ -165,17 +99,19 @@ class _SeguimientoLoteScreenState extends State<SeguimientoLoteScreen> {
       final regs = porPlanta[p.id];
       if (regs == null || regs.isEmpty) continue;
       regs.sort((a, b) => (b.fechaDeteccion ?? '').compareTo(a.fechaDeteccion ?? ''));
-      final reins = calcularReinspeccion(regs.first.fechaDeteccion);
-      if (reins != null) filas.add(_Fila(p, regs, reins));
+      filas.add(_Fila(p, regs));
     }
-    // Más urgente primero: la que lleva más días sin reinspeccionarse.
+    // Más urgente primero: con afectaciones sin tratar, luego en seguimiento, luego las resueltas.
     filas.sort((a, b) {
-      final c = a.reins.diasRestantes.compareTo(b.reins.diasRestantes);
-      return c != 0 ? c : compararNatural(a.planta.codigoPlanta, b.planta.codigoPlanta);
+      var c = b.sinTratar.compareTo(a.sinTratar);
+      if (c != 0) return c;
+      c = b.enSeguimiento.compareTo(a.enSeguimiento);
+      if (c != 0) return c;
+      return compararNatural(a.planta.codigoPlanta, b.planta.codigoPlanta);
     });
-    final vencidas = filas.where((f) => f.reins.estado == EstadoReinspeccion.vencida).length;
-    final hoy = filas.where((f) => f.reins.estado == EstadoReinspeccion.hoy).length;
-    final alDia = filas.length - vencidas - hoy;
+    final sinTratar = filas.where((f) => f.sinTratar > 0).length;
+    final enSeg = filas.where((f) => f.sinTratar == 0 && f.enSeguimiento > 0).length;
+    final resueltas = filas.length - sinTratar - enSeg;
     final sinRegistros = d.plantas.length - filas.length;
 
     return ListView(
@@ -192,18 +128,18 @@ class _SeguimientoLoteScreenState extends State<SeguimientoLoteScreen> {
             Text('Plantas con registros', style: TextStyle(color: Colors.white.withAlpha(215), fontSize: 12.5)),
             const SizedBox(height: 10),
             Row(children: [
-              _Cifra('$vencidas', 'Reinspección vencida'),
-              _Cifra('$hoy', 'Toca hoy'),
-              _Cifra('$alDia', 'Al día'),
+              _Cifra('$sinTratar', 'Con algo sin tratar'),
+              _Cifra('$enSeg', 'En seguimiento'),
+              _Cifra('$resueltas', 'Resueltas'),
             ]),
           ]),
         ),
         const SizedBox(height: 8),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(2, 6, 2, 8),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(2, 6, 2, 8),
           child: Text(
-            'Reinspección sugerida a los $diasReinspeccion días de la última detección.${_puedeEditar ? ' Puedes cambiarlo con el icono de ajustes.' : ' Lo define el docente.'}',
-            style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            'El estado de cada afectación lo calcula el sistema; la fecha de la próxima reinspección la planifica el docente en el ERP.',
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
         ),
         if (filas.isEmpty)
@@ -254,13 +190,12 @@ class _TarjetaSeguimiento extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final r = fila.reins;
-    final (fg, bg) = switch (r.estado) {
-      EstadoReinspeccion.vencida => (AppColors.danger, AppColors.dangerSoft),
-      EstadoReinspeccion.hoy => (const Color(0xFF92400E), const Color(0xFFFEF3C7)),
-      EstadoReinspeccion.alDia => (AppColors.secondaryDark, AppColors.primarySoft),
-    };
-    // Enfermedades distintas de la planta, de la más grave a la más leve.
+    final (fg, bg, texto) = fila.sinTratar > 0
+        ? (AppColors.danger, AppColors.dangerSoft, '${fila.sinTratar} sin tratar')
+        : fila.enSeguimiento > 0
+            ? (const Color(0xFF92400E), const Color(0xFFFEF3C7), '${fila.enSeguimiento} en seguimiento')
+            : (AppColors.secondaryDark, AppColors.primarySoft, 'Resuelta');
+    // Enfermedades y plagas distintas de la planta, de la más grave a la más leve.
     final vistos = <String, AfectacionEnfermedad>{};
     for (final x in fila.registros) {
       vistos.putIfAbsent('${x.tipo.clave}:${x.enfermedadId ?? x.enfermedad ?? '?'}', () => x);
@@ -287,7 +222,7 @@ class _TarjetaSeguimiento extends StatelessWidget {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('Planta ${fila.planta.codigoPlanta}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primary)),
-                  Text('Última detección: ${fechaCorta(r.ultima)} (${haceCuanto(r.ultima)})', style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
+                  Text('Última detección: ${fechaCorta(fila.ultima)} (${haceCuanto(fila.ultima)})', style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
                 ]),
               ),
               const Icon(Icons.chevron_right, color: AppColors.textMuted),
@@ -298,9 +233,9 @@ class _TarjetaSeguimiento extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.event_repeat, size: 13, color: fg),
+                  Icon(estadoActivo(fila.registros.first.estado) ? Icons.track_changes : Icons.task_alt, size: 13, color: fg),
                   const SizedBox(width: 4),
-                  Text('Reinspección: ${r.texto}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: fg)),
+                  Text(texto, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: fg)),
                 ]),
               ),
               for (final e in enfs.take(3))

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../models/afectacion_enfermedad.dart';
-import '../models/condicion_ambiental.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
 import '../models/registro_pendiente.dart';
@@ -9,7 +8,6 @@ import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
 import '../utils/orden.dart';
-import '../widgets/condiciones_card.dart';
 import '../widgets/nivel_badge.dart';
 import '../widgets/seccion_info.dart';
 import 'planta_detalle_screen.dart';
@@ -25,11 +23,10 @@ class HistorialLoteScreen extends StatefulWidget {
 }
 
 class _Datos {
-  _Datos(this.plantas, this.registros, this.pendientes, this.condiciones);
+  _Datos(this.plantas, this.registros, this.pendientes);
   final List<Planta> plantas;
   final List<AfectacionEnfermedad> registros;
   final List<RegistroPendiente> pendientes;
-  final List<CondicionAmbiental> condiciones;
 }
 
 enum _Filtro { todas, conRegistros, sinRegistros }
@@ -45,12 +42,7 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
       _service.obtenerPlantasPorLote(widget.lote.id),
       _service.obtenerHistorialPorLote(widget.lote.id),
     ]);
-    // Los sensores son un extra: si fallan o no existen, el historial sigue funcionando.
-    List<CondicionAmbiental> cond = const [];
-    try {
-      cond = await _service.obtenerCondiciones(widget.lote.id);
-    } catch (_) {}
-    return _Datos(res[0] as List<Planta>, res[1] as List<AfectacionEnfermedad>, pend, cond);
+    return _Datos(res[0] as List<Planta>, res[1] as List<AfectacionEnfermedad>, pend);
   }
 
   @override
@@ -178,7 +170,6 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
               for (final e in enfermedades) _ChipEnfermedad(nombre: e.nombre, nivel: e.nivel, n: e.n),
             ]),
           ),
-        CondicionesCard(condiciones: d.condiciones),
         SeccionInfo(
           titulo: 'Plantas del lote',
           icono: Icons.local_florist_outlined,

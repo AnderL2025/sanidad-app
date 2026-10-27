@@ -1,7 +1,9 @@
 class UsuarioSesion {
   UsuarioSesion({
     required this.id,
-    required this.cedula,
+    this.cedula = '',
+    this.correo = '',
+    this.permisos = const [],
     required this.nombres,
     required this.apellidos,
     required this.rol,
@@ -9,7 +11,9 @@ class UsuarioSesion {
   });
 
   final int id;
-  final String cedula;
+  final String cedula; // el login nuevo ya no la entrega
+  final String correo;
+  final List<String> permisos; // p. ej. FITO_REGISTRAR, FITO_CONSULTAR
   final String nombres;
   final String apellidos;
   final String rol; // 'ADMINISTRADOR' | 'DOCENTE' | 'ESTUDIANTE'
@@ -39,8 +43,10 @@ class UsuarioSesion {
 
   factory UsuarioSesion.fromJson(Map<String, dynamic> json) {
     return UsuarioSesion(
-      id: json['id'] as int,
+      id: (json['id'] as num).toInt(),
       cedula: json['cedula']?.toString() ?? '',
+      correo: json['correo']?.toString() ?? '',
+      permisos: (json['permisos'] as List<dynamic>? ?? const []).map((e) => e.toString()).toList(),
       nombres: json['nombres']?.toString() ?? '',
       apellidos: json['apellidos']?.toString() ?? '',
       rol: _normalizarRol(json['rol']),
@@ -51,6 +57,8 @@ class UsuarioSesion {
   Map<String, dynamic> toJson() => {
         'id': id,
         'cedula': cedula,
+        'correo': correo,
+        'permisos': permisos,
         'nombres': nombres,
         'apellidos': apellidos,
         'rol': rol,

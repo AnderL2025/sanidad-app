@@ -12,7 +12,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _cedulaCtrl = TextEditingController();
+  final _correoCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
 
   bool _obscurePassword = true;
@@ -21,7 +21,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
-    _cedulaCtrl.dispose();
+    _correoCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
   }
@@ -35,7 +35,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      await AuthService.instance.login(_cedulaCtrl.text.trim(), _passwordCtrl.text);
+      await AuthService.instance.login(_correoCtrl.text.trim(), _passwordCtrl.text);
       if (!mounted) return;
       Navigator.pushReplacement(
         context,
@@ -115,21 +115,21 @@ class _LoginScreenState extends State<LoginScreen> {
 
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: Text('Cédula *', style: Theme.of(context).textTheme.labelLarge),
+                    child: Text('Correo *', style: Theme.of(context).textTheme.labelLarge),
                   ),
                   const SizedBox(height: 6),
                   TextFormField(
-                    controller: _cedulaCtrl,
-                    keyboardType: TextInputType.number,
-                    maxLength: 10,
+                    controller: _correoCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    autocorrect: false,
                     decoration: const InputDecoration(
-                      hintText: 'Ej. 1790012345',
-                      prefixIcon: Icon(Icons.badge_outlined),
-                      counterText: '',
+                      hintText: 'correo@ejemplo.com',
+                      prefixIcon: Icon(Icons.alternate_email),
                     ),
                     validator: (v) {
-                      if (v == null || v.isEmpty) return 'Ingresa tu cédula';
-                      if (v.length != 10) return 'La cédula debe tener 10 dígitos';
+                      final t = v?.trim() ?? '';
+                      if (t.isEmpty) return 'Ingresa tu correo';
+                      if (!t.contains('@')) return 'Ingresa un correo válido';
                       return null;
                     },
                   ),

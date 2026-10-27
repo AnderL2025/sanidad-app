@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
+import '../models/severidad.dart';
 import '../services/cambios.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
@@ -37,7 +38,6 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
   late Future<_Datos> _future = _cargar();
 
   Future<_Datos> _cargar() async {
-    await _service.cargarReinspeccion();
     final pend = (await _service.obtenerPendientes())
         .where((r) => r.plantaId == widget.planta.id)
         .map(ItemHistorial.dePendiente)
@@ -121,7 +121,7 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
   Widget _contenido(_Datos d) {
     final grupos = agruparPorEnfermedad(d.servidor);
     final ultima = d.servidor.isEmpty ? null : d.servidor.first.fecha;
-    final reins = calcularReinspeccion(ultima);
+    final activas = d.servidor.where((i) => estadoActivo(i.estadoAfectacion)).toList();
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
@@ -144,7 +144,7 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
               for (final i in d.pendientes) Padding(padding: const EdgeInsets.only(bottom: 10), child: TarjetaRegistro(item: i, mostrarPlanta: false)),
             ]),
           ),
-        if (reins != null) _ReinspeccionCard(r: reins, onSeguimiento: _abrirSeguimiento),
+        if (d.servidor.isNotEmpty) _ActivasCard(activas: activas, onSeguimiento: _abrirSeguimiento),
         if (grupos.isEmpty && d.pendientes.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 36),
@@ -315,30 +315,41 @@ class _Tile extends StatelessWidget {
       );
 }
 
-/// Aviso de reinspección con acceso directo al apartado de seguimiento.
-class _ReinspeccionCard extends StatelessWidget {
-  final Reinspeccion r;
+/// Estado actual de las afectaciones de la planta, con acceso directo al seguimiento.
+/// El estado lo calcula el servidor; la fecha de la próxima reinspección la define el ERP.
+class _ActivasCard extends StatelessWidget {
+  final List<ItemHistorial> activas;
   final VoidCallback onSeguimiento;
-  const _ReinspeccionCard({required this.r, required this.onSeguimiento});
+  const _ActivasCard({required this.activas, required this.onSeguimiento});
 
   @override
   Widget build(BuildContext context) {
-    final urgente = r.estado != EstadoReinspeccion.alDia;
+    final hay = activas.isNotEmpty;
+    final sinTratar = activas.where((i) => i.estadoAfectacion == 'ABIERTA').length;
+    final enSeg = activas.length - sinTratar;
     const ambar = Color(0xFF92400E);
     return Padding(
       padding: const EdgeInsets.only(top: 14),
       child: Panel(
-        fondo: urgente ? const Color(0xFFFFFBEB) : AppColors.primarySoft,
-        borde: urgente ? const Color(0xFFFCD34D) : AppColors.primarySoft,
+        fondo: hay ? const Color(0xFFFFFBEB) : AppColors.primarySoft,
+        borde: hay ? const Color(0xFFFCD34D) : AppColors.primarySoft,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(urgente ? Icons.notification_important_outlined : Icons.event_available_outlined, color: urgente ? ambar : AppColors.primaryLight),
+            Icon(hay ? Icons.notification_important_outlined : Icons.task_alt, color: hay ? ambar : AppColors.primaryLight),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Reinspección sugerida: ${fechaCortaDt(r.proxima)}', style: TextStyle(fontWeight: FontWeight.w800, color: urgente ? ambar : AppColors.primary)),
+                Text(
+                  hay ? '${activas.length} ${activas.length == 1 ? 'afectación activa' : 'afectaciones activas'}' : 'Sin afectaciones activas',
+                  style: TextStyle(fontWeight: FontWeight.w800, color: hay ? ambar : AppColors.primary),
+                ),
                 const SizedBox(height: 2),
-                Text('${r.texto} · última detección ${haceCuanto(r.ultima)}', style: const TextStyle(fontSize: 12.5, height: 1.35)),
+                Text(
+                  hay
+                      ? '${sinTratar > 0 ? '$sinTratar sin tratar' : ''}${sinTratar > 0 && enSeg > 0 ? ' · ' : ''}${enSeg > 0 ? '$enSeg en seguimiento' : ''}'
+                      : 'Todas las detecciones de esta planta ya fueron controladas o descartadas.',
+                  style: const TextStyle(fontSize: 12.5, height: 1.35),
+                ),
               ]),
             ),
           ]),
@@ -402,6 +413,10 @@ class _Eventos extends StatelessWidget {
                         child: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
                           Text(items[k].tipo.titulo, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
                           if (items[k].nivel != null && items[k].nivel!.isNotEmpty) NivelBadge(items[k].nivel!),
+                          if (items[k].severidad != null)
+                            Text('· ${Severidad.deClave(items[k].severidad)?.etiqueta ?? items[k].severidad}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
+                          if (items[k].estadoAfectacion != null)
+                            Text('· ${etiquetaEstadoAfectacion(items[k].estadoAfectacion)}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
                         ]),
                       ),
                       if (items[k].observacion != null && items[k].observacion!.trim().isNotEmpty)
