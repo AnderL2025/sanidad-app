@@ -9,6 +9,7 @@ import '../models/registro_pendiente.dart';
 import '../models/severidad.dart';
 import '../models/tipo_afectacion.dart';
 import 'almacenamiento_local.dart';
+import '../config/api_config.dart';
 import 'api_client.dart';
 import 'auth_service.dart';
 
@@ -28,7 +29,9 @@ class ResumenSync {
 /// fitosanitaria (detecciones, tratamientos, seguimientos) es del backend de Sanidad.
 class SanidadService {
   final ApiClient _client = ApiClient(); // backend de Sanidad (3007)
-  final ApiClient _erp = ApiClient.erp(); // ERP agronómico (3006)
+  // ERP agronómico (3006); con ApiConfig.lotesDeSanidad (temporal) lotes y plantas salen del backend de Sanidad.
+  late final ApiClient _erp = ApiConfig.lotesDeSanidad ? _client : ApiClient.erp();
+  String get _rutaLotes => ApiConfig.lotesDeSanidad ? '/modo-prueba/lotes' : '/lotes';
 
   static bool _sincronizando = false;
   static final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
@@ -68,7 +71,7 @@ class SanidadService {
       };
 
   Future<List<Lote>> obtenerLotes() async {
-    final res = await Future.wait([_erp.get('/lotes'), _resumen()]);
+    final res = await Future.wait([_erp.get(_rutaLotes), _resumen()]);
     final resumen = _porId(res[1]['lotes'], 'lote_id');
     final l = _lista(res[0]).map((e) {
       final m = Map<String, dynamic>.from(e as Map);
@@ -83,7 +86,7 @@ class SanidadService {
   }
 
   Future<List<Planta>> obtenerPlantasPorLote(int loteId) async {
-    final res = await Future.wait([_erp.get('/lotes/$loteId/plantas'), _resumen(loteId: loteId)]);
+    final res = await Future.wait([_erp.get('$_rutaLotes/$loteId/plantas'), _resumen(loteId: loteId)]);
     final resumen = _porId(res[1]['plantas'], 'planta_id');
     final l = _lista(res[0]).map((e) {
       final m = Map<String, dynamic>.from(e as Map);

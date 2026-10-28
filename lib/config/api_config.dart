@@ -12,4 +12,9 @@ class ApiConfig {
   static const String sanidadBase = 'http://$host:3007/api/v1';
   static const String loginBase = 'http://$host:3001';
   static const String erpBase = 'http://$host:3006/agronomia';
+
+  /// TEMPORAL: mientras el ERP no esté disponible, lotes y plantas se leen del backend de Sanidad
+  /// (mismas tablas, solo lectura). Cuando el ERP corra en el puerto 3006 pon `defaultValue: false`
+  /// o ejecuta con `--dart-define=LOTES_DE_SANIDAD=false`.
+  static const bool lotesDeSanidad = bool.fromEnvironment('LOTES_DE_SANIDAD', defaultValue: true);
 }
