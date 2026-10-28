@@ -5,6 +5,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import '../models/usuario_sesion.dart';
 import '../config/api_config.dart';
+import '../main.dart' show navegadorGlobal;
+import '../screens/login_screen.dart';
 import 'almacenamiento_local.dart';
 
 class AuthException implements Exception {
@@ -80,6 +82,10 @@ class AuthService {
 
   static Future<bool>? _renovando;
 
+  /// true si la última renovación fue rechazada por el servidor (sesión caducada),
+  /// false si solo falló la red (en ese caso la sesión se conserva).
+  bool ultimaRenovacionRechazada = false;
+
   /// Renueva la sesión con el refresh token (el par anterior deja de servir). false si no se pudo.
   /// Varias peticiones que reciben 401 a la vez comparten una sola renovación.
   Future<bool> refrescar() => _renovando ??= _renovar().whenComplete(() => _renovando = null);
@@ -87,7 +93,10 @@ class AuthService {
   Future<bool> _renovar() async {
     try {
       final refresh = await _storage.read(key: _kRefreshToken);
-      if (refresh == null) return false;
+      if (refresh == null) {
+        ultimaRenovacionRechazada = true;
+        return false;
+      }
       final res = await http
           .post(
             Uri.parse('$_authBaseUrl/auth/refresh'),
@@ -95,7 +104,11 @@ class AuthService {
             body: jsonEncode({'refresh_token': refresh}),
           )
           .timeout(const Duration(seconds: 12));
-      if (res.statusCode < 200 || res.statusCode >= 300) return false;
+      ultimaRenovacionRechazada = false;
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        ultimaRenovacionRechazada = res.statusCode == 400 || res.statusCode == 401 || res.statusCode == 403;
+        return false;
+      }
       final d = jsonDecode(res.body) as Map<String, dynamic>;
       final acceso = d['access_token'] as String?;
       if (acceso == null) return false;
@@ -113,6 +126,15 @@ class AuthService {
     await _storage.delete(key: _kRefreshToken);
     await _storage.delete(key: _kUsuario);
     await AlmacenamientoLocal.instance.limpiarCache(); // la cola de pendientes se conserva
+  }
+
+  /// Cierra la sesión y vuelve al login (borra tokens y caché; la cola de pendientes se conserva).
+  Future<void> cerrarSesionYVolverALogin() async {
+    await logout();
+    navegadorGlobal.currentState?.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (_) => false,
+    );
   }
 
   Future<String?> obtenerToken() => _storage.read(key: _kAccessToken);

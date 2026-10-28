@@ -6,6 +6,7 @@ import '../widgets/catalogo_resumen_card.dart';
 import '../services/cambios.dart';
 import '../services/sanidad_service.dart';
 import 'pendientes_screen.dart';
+import '../services/auth_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -212,6 +213,23 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _mostrarPerfil() async {
+    final u = await AuthService.instance.obtenerUsuarioActual();
+    if (!mounted) return;
+    final salir = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(u?.nombreCompleto ?? 'Perfil'),
+        content: Text('${u?.correo ?? ''}\nRol: ${u?.rol ?? '-'}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cerrar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cerrar sesión')),
+        ],
+      ),
+    );
+    if (salir == true) await AuthService.instance.cerrarSesionYVolverALogin();
+  }
+
   void _onTabSelected(int i) {
     switch (i) {
       case 0:
@@ -231,9 +249,7 @@ class _HomeScreenState extends State<HomeScreen> {
         );
         break;
       case 3: // Perfil: pendiente de construir
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('El perfil estará disponible próximamente.')),
-        );
+        _mostrarPerfil();
         break;
     }
   }

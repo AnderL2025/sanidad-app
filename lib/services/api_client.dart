@@ -34,8 +34,13 @@ class ApiClient {
   /// Envía la petición; ante un 401 renueva la sesión (refresh token) y la repite una sola vez.
   Future<http.Response> _enviar(Future<http.Response> Function(Map<String, String> h) peticion, {bool conContentType = false}) async {
     var res = await peticion(await _headers(conContentType: conContentType)).timeout(_timeout);
-    if (res.statusCode == 401 && await AuthService.instance.refrescar()) {
-      res = await peticion(await _headers(conContentType: conContentType)).timeout(_timeout);
+    if (res.statusCode == 401) {
+      if (await AuthService.instance.refrescar()) {
+        res = await peticion(await _headers(conContentType: conContentType)).timeout(_timeout);
+      } else if (AuthService.instance.ultimaRenovacionRechazada) {
+        // El servidor rechazó el refresh token: la sesión caducó de verdad.
+        await AuthService.instance.cerrarSesionYVolverALogin();
+      }
     }
     return res;
   }
