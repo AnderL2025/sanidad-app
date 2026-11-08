@@ -21,14 +21,23 @@ class UsuarioSesion {
 
   String get nombreCompleto => '$nombres $apellidos';
 
+  /// Inicial del primer nombre y del primer apellido, para el avatar.
+  String get iniciales {
+    String primera(String t) => t.trim().isEmpty ? '' : t.trim()[0].toUpperCase();
+    return '${primera(nombres)}${primera(apellidos)}';
+  }
+
+  String get rolLegible {
+    if (rol.isEmpty) return '';
+    return '${rol[0]}${rol.substring(1).toLowerCase()}';
+  }
+
   bool get esAdministrador => rol == 'ADMINISTRADOR';
   bool get esDocente => rol == 'DOCENTE';
   bool get esEstudiante => rol == 'ESTUDIANTE';
 
-  /// Según las reglas del módulo Sanidad: solo docente/admin editan el
-  /// catálogo fitosanitario y registran tratamientos.
+  /// Según las reglas del módulo Sanidad: solo docente/admin editan el catálogo fitosanitario.
   bool get puedeEditarCatalogo => esAdministrador || esDocente;
-  bool get puedeRegistrarTratamiento => esAdministrador || esDocente;
 
   /// El login puede enviar el rol como texto ("Docente", "DOCENTE") o como objeto
   /// ({id, nombre}); aquí se deja siempre en MAYÚSCULAS y con el nombre oficial.

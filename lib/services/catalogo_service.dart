@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import '../config/api_config.dart';
+import 'api_client.dart' show ApiClient;
+import 'cliente_http.dart';
 import 'almacenamiento_local.dart';
 import 'cambios.dart';
 import 'package:http/http.dart' as http;
@@ -97,7 +99,10 @@ class CatalogoService {
   /// Ante un 401 renueva la sesión (refresh token) y repite la petición una vez.
   Future<http.Response> _conRefresco(Future<http.Response> Function() peticion) async {
     var r = await peticion();
-    if (r.statusCode == 401 && await AuthService.instance.refrescar()) r = await peticion();
+    if (r.statusCode == 401) {
+      if (await AuthService.instance.refrescar()) return peticion();
+      if (!AuthService.instance.ultimaRenovacionRechazada) throw http.ClientException('Sin conexión para renovar la sesión');
+    }
     return r;
   }
 
@@ -140,20 +145,34 @@ class CatalogoService {
     }
   }
 
-  /// GET con caché local. Devuelve (datos, vinoDelCache).
+  /// GET con caché local. Devuelve (datos, vinoDelCache). Sin conexión conocida va directo a lo guardado.
   Future<(dynamic, bool)> _leer(String path) async {
     final clave = 'catalogo$path';
+    if (sanidadSinConexion.value) {
+      final g = await AlmacenamientoLocal.instance.leerCacheConFecha(clave);
+      if (g != null && g.cuerpo.isNotEmpty) {
+        datosLocalesDesde.value = g.fecha ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return (jsonDecode(g.cuerpo), true);
+      }
+    }
     try {
-      final r = await _conRefresco(() async => http.get(Uri.parse('$_base$path'), headers: await _headers()).timeout(_timeout));
+      final r = await _conRefresco(() async => ClienteHttp.instancia.get(Uri.parse('$_base$path'), headers: await _headers()).timeout(ApiClient.esperaLectura));
       final data = _procesar(r);
+      datosLocalesDesde.value = null;
+      sanidadSinConexion.value = false;
       unawaited(AlmacenamientoLocal.instance.guardarCache(clave, utf8.decode(r.bodyBytes)));
       return (data, false);
     } on CatalogoException {
       rethrow;
     } catch (_) {
-      final guardado = await AlmacenamientoLocal.instance.leerCache(clave);
-      if (guardado != null && guardado.isNotEmpty) return (jsonDecode(guardado), true);
-      throw CatalogoException('No se pudo conectar con el servidor.');
+      sanidadSinConexion.value = true;
+      ClienteHttp.reiniciarConexiones();
+      final g = await AlmacenamientoLocal.instance.leerCacheConFecha(clave);
+      if (g != null && g.cuerpo.isNotEmpty) {
+        datosLocalesDesde.value = g.fecha ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return (jsonDecode(g.cuerpo), true);
+      }
+      throw CatalogoException('No hay conexión y esta información aún no está guardada en el teléfono. Se descargará cuando vuelva la red.');
     }
   }
 
@@ -183,14 +202,14 @@ class CatalogoService {
       (await listarConEstado(ruta, inactivos: inactivos)).items;
 
   Future<FichaCatalogo> crear(String ruta, Map<String, dynamic> body) => _escribir(() async {
-        final r = await _conRefresco(() async => http
+        final r = await _conRefresco(() async => ClienteHttp.instancia
             .post(Uri.parse('$_base/$ruta'), headers: await _headers(), body: jsonEncode(body))
             .timeout(_timeout));
         return FichaCatalogo.fromJson(_procesar(r));
       });
 
   Future<FichaCatalogo> editar(String ruta, int id, Map<String, dynamic> body) => _escribir(() async {
-        final r = await _conRefresco(() async => http
+        final r = await _conRefresco(() async => ClienteHttp.instancia
             .patch(Uri.parse('$_base/$ruta/$id'), headers: await _headers(), body: jsonEncode(body))
             .timeout(_timeout));
         return FichaCatalogo.fromJson(_procesar(r));
@@ -198,7 +217,7 @@ class CatalogoService {
 
   /// Elimina la ficha: en la BD queda INACTIVA y deja de verse en la app.
   Future<void> eliminar(String ruta, int id) => _escribir(() async {
-        final r = await _conRefresco(() async => http.delete(Uri.parse('$_base/$ruta/$id'), headers: await _headers()).timeout(_timeout));
+        final r = await _conRefresco(() async => ClienteHttp.instancia.delete(Uri.parse('$_base/$ruta/$id'), headers: await _headers()).timeout(_timeout));
         _procesar(r);
       });
 

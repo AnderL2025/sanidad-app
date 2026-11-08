@@ -1,3 +1,4 @@
+import '../utils/planta.dart';
 import 'package:flutter/material.dart';
 import '../models/tipo_afectacion.dart';
 import '../models/tipo_catalogo.dart';
@@ -42,7 +43,7 @@ class _Ficha {
 }
 
 class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
-  late Future<_Ficha> _future = _cargarFicha();
+  late final Future<_Ficha> _future = _cargarFicha();
 
   /// La ficha técnica es un complemento: si no se puede leer, igual se ven las detecciones.
   Future<_Ficha> _cargarFicha() async {
@@ -70,7 +71,7 @@ class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
     final nivel = widget.nivel;
     final (fg, bg) = nivel != null && nivel.isNotEmpty ? NivelBadge.colores(nivel) : (AppColors.danger, AppColors.dangerSoft);
     return Scaffold(
-      appBar: AppBar(title: Text('Planta ${widget.codigoPlanta}')),
+      appBar: AppBar(title: Text('${etiquetaPlanta(widget.codigoPlanta)}')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
         children: [
@@ -103,6 +104,10 @@ class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
                 ]),
               ],
             ]),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 10),
+            child: Text('Afectación: lo detectado en esta planta y su evolución.', style: TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
           ),
           const SizedBox(height: 12),
           Row(children: [
@@ -147,6 +152,10 @@ class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
 
   Widget _fichaTecnica(FichaCatalogo f, List<FichaCatalogo> trat) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Padding(
+        padding: EdgeInsets.only(top: 16),
+        child: Text('Ficha: información técnica de la enfermedad o plaga.', style: TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
+      ),
       if (f.descripcion?.isNotEmpty == true)
         SeccionInfo(titulo: 'Descripción', icono: Icons.notes_outlined, hijo: Text(f.descripcion!, style: const TextStyle(height: 1.4))),
       if (f.sintomas.isNotEmpty) SeccionInfo(titulo: 'Síntomas a observar', icono: Icons.healing_outlined, hijo: ListaPuntos(f.sintomas)),
@@ -166,7 +175,7 @@ class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
       if (f.condicionesFavorables.isNotEmpty)
         SeccionInfo(titulo: 'Condiciones que la favorecen', icono: Icons.cloud_outlined, hijo: ListaPuntos(f.condicionesFavorables, color: AppColors.tertiary)),
       SeccionInfo(
-        titulo: 'Tratamientos registrados',
+        titulo: 'Tratamientos del catálogo',
         icono: Icons.science_outlined,
         hijo: trat.isEmpty
             ? Text('Aún no hay tratamientos vinculados a esta ${widget.tipo.singular} en el catálogo.', style: TextStyle(color: AppColors.textMuted))

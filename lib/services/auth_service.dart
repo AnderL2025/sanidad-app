@@ -9,6 +9,8 @@ import '../config/api_config.dart';
 import '../main.dart' show navegadorGlobal;
 import '../screens/login_screen.dart';
 import 'almacenamiento_local.dart';
+import 'api_client.dart' show decodificar, mensajeDelServidor;
+import 'cliente_http.dart';
 
 class AuthException implements Exception {
   AuthException(this.message);
@@ -29,11 +31,14 @@ class AuthService {
   static const _kAccessToken = 'access_token';
   static const _kRefreshToken = 'refresh_token';
   static const _kUsuario = 'usuario_sesion';
+  static const _kDebeCambiarClave = 'debe_cambiar_clave';
+
+  http.Client get httpClient => ClienteHttp.instancia;
 
   Future<UsuarioSesion> login(String correo, String password) async {
     final http.Response res;
     try {
-      res = await http
+      res = await httpClient
           .post(
             Uri.parse('$_authBaseUrl/auth/login'),
             headers: {'Content-Type': 'application/json'},
@@ -54,31 +59,70 @@ class AuthService {
       throw AuthException('No se pudo conectar con el servidor de login ($_authBaseUrl).');
     }
 
-    final decoded = res.body.isNotEmpty ? jsonDecode(res.body) : null;
+    final decoded = decodificar(res.body);
 
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      String mensaje = 'No se pudo iniciar sesión';
-      if (decoded is Map && decoded['message'] != null) {
-        final m = decoded['message'];
-        mensaje = m is List ? m.join('\n') : m.toString();
-      }
-      throw AuthException(mensaje);
+      throw AuthException(mensajeDelServidor(decoded) ?? 'No se pudo iniciar sesión (${res.statusCode})');
+    }
+    if (decoded is! Map || decoded['access_token'] is! String) {
+      throw AuthException('Respuesta inesperada del servidor de login.');
     }
 
-    if (decoded['debe_cambiar_clave'] == true) {
-      throw AuthException('Tu cuenta debe cambiar la contraseña. Hazlo en el sistema web y vuelve a entrar.');
-    }
-    final accessToken = decoded['access_token'] as String;
+    final usuario = UsuarioSesion.fromJson(Map<String, dynamic>.from(decoded['usuario'] as Map));
     final refreshToken = decoded['refresh_token'] as String?;
-    final usuario = UsuarioSesion.fromJson(decoded['usuario'] as Map<String, dynamic>);
-
-    await _storage.write(key: _kAccessToken, value: accessToken);
+    await _storage.write(key: _kAccessToken, value: decoded['access_token'] as String);
     if (refreshToken != null) {
       await _storage.write(key: _kRefreshToken, value: refreshToken);
     }
     await _storage.write(key: _kUsuario, value: jsonEncode(usuario.toJson()));
+    await _storage.write(key: _kDebeCambiarClave, value: decoded['debe_cambiar_clave'] == true ? '1' : null);
 
     return usuario;
+  }
+
+  /// true mientras la cuenta tenga una contraseña temporal: el ERP responde 403 hasta cambiarla.
+  Future<bool> debeCambiarClave() async => (await _storage.read(key: _kDebeCambiarClave)) == '1';
+
+  /// Primer ingreso: pide el código de verificación al correo. Devuelve el correo si se envió,
+  /// o null si la cuenta ya está verificada y no hace falta código.
+  Future<String?> enviarCodigoVerificacion() async {
+    final d = await _postConSesion('/auth/verificacion/enviar', const {});
+    return d is Map && d['verificado'] != true ? d['correo']?.toString() ?? 'tu correo' : null;
+  }
+
+  /// POST /auth/cambiar-clave. [codigo] solo en el primer ingreso con el correo sin verificar.
+  Future<void> cambiarClave(String claveActual, String nuevaClave, {String? codigo}) async {
+    await _postConSesion('/auth/cambiar-clave', {
+      'claveActual': claveActual,
+      'nuevaClave': nuevaClave,
+      if (codigo != null && codigo.isNotEmpty) 'codigo': codigo,
+    });
+    await _storage.delete(key: _kDebeCambiarClave);
+  }
+
+  Future<dynamic> _postConSesion(String ruta, Map<String, dynamic> cuerpo) async {
+    final token = await obtenerToken();
+    final http.Response res;
+    try {
+      res = await httpClient
+          .post(
+            Uri.parse('$_authBaseUrl$ruta'),
+            headers: {'Content-Type': 'application/json', if (token != null) 'Authorization': 'Bearer $token'},
+            body: jsonEncode(cuerpo),
+          )
+          .timeout(const Duration(seconds: 12));
+    } on TimeoutException {
+      throw AuthException('El servidor de login no responde. Inténtalo de nuevo.');
+    } on SocketException {
+      throw AuthException('No se pudo conectar con el servidor de login.');
+    } on http.ClientException {
+      throw AuthException('No se pudo conectar con el servidor de login.');
+    }
+    final d = decodificar(res.body);
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw AuthException(mensajeDelServidor(d) ?? 'Error del servidor de login (${res.statusCode})');
+    }
+    return d;
   }
 
   static Future<bool>? _renovando;
@@ -92,13 +136,14 @@ class AuthService {
   Future<bool> refrescar() => _renovando ??= _renovar().whenComplete(() => _renovando = null);
 
   Future<bool> _renovar() async {
+    ultimaRenovacionRechazada = false;
     try {
       final refresh = await _storage.read(key: _kRefreshToken);
       if (refresh == null) {
         ultimaRenovacionRechazada = true;
         return false;
       }
-      final res = await http
+      final res = await httpClient
           .post(
             Uri.parse('$_authBaseUrl/auth/refresh'),
             headers: {'Content-Type': 'application/json'},
@@ -126,6 +171,7 @@ class AuthService {
     await _storage.delete(key: _kAccessToken);
     await _storage.delete(key: _kRefreshToken);
     await _storage.delete(key: _kUsuario);
+    await _storage.delete(key: _kDebeCambiarClave);
     await AlmacenamientoLocal.instance.limpiarCache(); // la cola de pendientes se conserva
   }
 

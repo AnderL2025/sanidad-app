@@ -42,7 +42,7 @@ enum ResultadoSeguimiento {
 String etiquetaEstadoAfectacion(String? e) {
   switch (e) {
     case 'ABIERTA':
-      return 'Abierta · sin tratar';
+      return 'Por tratar';
     case 'EN_SEGUIMIENTO':
       return 'En seguimiento';
     case 'RESUELTA':

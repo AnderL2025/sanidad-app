@@ -1,0 +1,68 @@
+import '../config/sanidad_config.dart';
+import '../models/afectacion_enfermedad.dart';
+import '../models/tarea.dart';
+import 'fecha.dart';
+
+enum TipoPendiente { porTratar, reinspeccion }
+
+/// Algo que falta hacer sobre una afectación.
+class ItemPendiente {
+  const ItemPendiente({required this.tipo, required this.afectacion, this.labor, this.fecha, this.fechaSugerida = false});
+
+  final TipoPendiente tipo;
+  final AfectacionEnfermedad afectacion;
+  final TareaSanidad? labor; // labor asignada que permite registrarlo
+  final DateTime? fecha; // cuándo toca o tocaba la reinspección
+  final bool fechaSugerida; // calculada por la app, no planificada por el docente
+}
+
+const _ordenSeveridad = {'SEVERA': 0, 'MODERADA': 1, 'LEVE': 2};
+
+bool _cubre(TareaSanidad t, AfectacionEnfermedad a) =>
+    t.loteId == a.loteId && (t.todoElLote || t.plantas.any((p) => p.id == a.plantaId));
+
+/// Lista priorizada. El estado de cada afectación viene de la vista del servidor: aquí solo se ordena.
+///
+/// Reinspecciones: solo un SEGUIMIENTO saca una afectación de la lista; finalizar una labor no basta.
+///  - Tratada y sin seguimiento posterior: siempre aparece, con la fecha de su labor de reinspección
+///    o, si no hay, el tratamiento más los días sugeridos.
+///  - Ya reinspeccionada sin cerrarse (mejoró, sin cambios, empeoró): vuelve a aparecer cuando
+///    vence la siguiente, desde ese último seguimiento.
+List<ItemPendiente> construirPendientes(
+  List<AfectacionEnfermedad> afectaciones,
+  List<TareaSanidad> labores,
+  DateTime hoy, {
+  int diasReinspeccion = SanidadConfig.diasReinspeccionSugeridos,
+}) {
+  final porTratar = <ItemPendiente>[];
+  final reinspecciones = <ItemPendiente>[];
+
+  for (final a in afectaciones) {
+    if (a.estado == 'ABIERTA') {
+      final labor = labores.where((t) => t.esTratamiento && _cubre(t, a)).firstOrNull;
+      porTratar.add(ItemPendiente(tipo: TipoPendiente.porTratar, afectacion: a, labor: labor));
+    } else if (a.estado == 'EN_SEGUIMIENTO') {
+      final labor = labores.where((t) => !t.esTratamiento && _cubre(t, a)).firstOrNull;
+      final planificada = parseFecha(labor?.fechaFin ?? labor?.fechaInicio);
+      final ev = a.eventos.where((e) => e.estado != 'ANULADO').toList();
+      final iTratamiento = ev.lastIndexWhere((e) => e.esTratamiento);
+      final iSeguimiento = ev.lastIndexWhere((e) => !e.esTratamiento);
+      final faltaTrasTratamiento = iTratamiento >= 0 && iSeguimiento < iTratamiento;
+      final base = parseFecha(faltaTrasTratamiento
+          ? ev[iTratamiento].fecha
+          : iSeguimiento >= 0
+              ? ev[iSeguimiento].fecha
+              : (a.fechaUltimoEvento ?? a.fechaDeteccion));
+      final fecha = planificada ?? base?.add(Duration(days: diasReinspeccion)) ?? hoy;
+      if (!faltaTrasTratamiento && fecha.isAfter(hoy)) continue; // la siguiente aún no vence
+      reinspecciones.add(ItemPendiente(tipo: TipoPendiente.reinspeccion, afectacion: a, labor: labor, fecha: fecha, fechaSugerida: planificada == null));
+    }
+  }
+
+  porTratar.sort((x, y) {
+    final c = (_ordenSeveridad[x.afectacion.severidad] ?? 3).compareTo(_ordenSeveridad[y.afectacion.severidad] ?? 3);
+    return c != 0 ? c : (x.afectacion.fechaDeteccion ?? '').compareTo(y.afectacion.fechaDeteccion ?? '');
+  });
+  reinspecciones.sort((x, y) => x.fecha!.compareTo(y.fecha!));
+  return [...porTratar, ...reinspecciones];
+}

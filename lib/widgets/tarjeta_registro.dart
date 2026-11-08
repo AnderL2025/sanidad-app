@@ -1,3 +1,4 @@
+import '../utils/planta.dart';
 import 'package:flutter/material.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/registro_pendiente.dart';
@@ -5,6 +6,7 @@ import '../models/severidad.dart';
 import '../models/tipo_afectacion.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
+import 'linea_eventos.dart';
 import 'nivel_badge.dart';
 
 /// Un registro del historial: puede venir del servidor o estar pendiente de enviar.
@@ -27,6 +29,7 @@ class ItemHistorial {
     this.estadoAfectacion,
     this.tratamientos = 0,
     this.afectacionId,
+    this.eventos = const [],
     this.pendiente = false,
     this.errorPendiente,
   });
@@ -48,6 +51,7 @@ class ItemHistorial {
   final String? estadoAfectacion; // ABIERTA | EN_SEGUIMIENTO | RESUELTA (lo calcula el servidor)
   final int tratamientos;
   final int? afectacionId;
+  final List<EventoAfectacion> eventos; // tratamientos y seguimientos
   final bool pendiente; // guardado solo en este teléfono
   final String? errorPendiente;
 
@@ -72,6 +76,7 @@ class ItemHistorial {
         estadoAfectacion: a.estado,
         tratamientos: a.tratamientos,
         afectacionId: a.registroId,
+        eventos: a.eventos,
       );
 
   factory ItemHistorial.dePendiente(RegistroPendiente r) => ItemHistorial(
@@ -152,13 +157,13 @@ class TarjetaRegistro extends StatelessWidget {
                     if (mostrarPlanta && i.codigoPlanta != null)
                       _Chip(
                         icono: Icons.local_florist_outlined,
-                        texto: 'Planta ${i.codigoPlanta}',
+                        texto: '${etiquetaPlantaCorta(i.codigoPlanta)}',
                         onTap: onTapPlanta,
                       ),
                     if (mostrarLote && i.codigoLote != null)
                       _Chip(icono: Icons.grass, texto: i.nombreLote != null ? '${i.nombreLote} · ${i.codigoLote}' : i.codigoLote!),
-                    _estado(),
-                    if (!i.pendiente && i.severidad != null) _severidad(),
+                    if (i.pendiente || i.estado == 'VALIDADO') _estado(),
+                    if (i.severidad != null) _severidad(),
                     if (!i.pendiente && i.estadoAfectacion != null) _estadoAfectacion(),
                   ],
                 ),
@@ -178,6 +183,7 @@ class TarjetaRegistro extends StatelessWidget {
                     ),
                   ),
                 ],
+                LineaEventos(eventos: i.eventos),
                 if (i.errorPendiente != null) ...[
                   const SizedBox(height: 8),
                   Text('El servidor lo rechazó: ${i.errorPendiente}', style: const TextStyle(fontSize: 12, color: AppColors.danger)),

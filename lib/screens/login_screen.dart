@@ -1,5 +1,6 @@
 import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'cambiar_clave_screen.dart';
 import 'home_screen.dart';
 import '../services/auth_service.dart';
 
@@ -36,10 +37,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       await AuthService.instance.login(_correoCtrl.text.trim(), _passwordCtrl.text);
+      final cambiar = await AuthService.instance.debeCambiarClave();
       if (!mounted) return;
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
+        MaterialPageRoute(builder: (_) => cambiar ? const CambiarClaveScreen() : const HomeScreen()),
       );
     } catch (e) {
       if (!mounted) return;

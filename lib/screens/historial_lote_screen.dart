@@ -1,3 +1,6 @@
+import '../widgets/estado_planta_chip.dart';
+import '../models/estado_sanidad.dart';
+import '../utils/planta.dart';
 import 'package:flutter/material.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/lote.dart';
@@ -6,14 +9,16 @@ import '../models/registro_pendiente.dart';
 import '../services/cambios.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/error_reintentar.dart';
+import '../widgets/botones_barra.dart';
+import '../widgets/filtros_historial.dart';
 import '../utils/fecha.dart';
 import '../utils/orden.dart';
-import '../widgets/nivel_badge.dart';
 import '../widgets/seccion_info.dart';
 import 'planta_detalle_screen.dart';
 
-/// Historial de un lote: panel resumen (plantas, con registros, última registrada) y la
-/// lista de plantas en orden. La enfermedad se ve al entrar a cada planta.
+/// Historial de un lote ("¿qué pasó?"): panel resumen y lista de plantas en orden, con filtros.
+/// La cadena de cada afectación se ve al entrar a la planta. Lo que falta hacer está en Pendientes.
 class HistorialLoteScreen extends StatefulWidget {
   final Lote lote;
   const HistorialLoteScreen({super.key, required this.lote});
@@ -35,9 +40,10 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
   final _service = SanidadService();
   late Future<_Datos> _future = _cargar();
   _Filtro _filtro = _Filtro.todas;
+  FiltroHistorial _filtroHistorial = const FiltroHistorial();
 
   Future<_Datos> _cargar() async {
-    final pend = (await _service.obtenerPendientes()).where((r) => r.loteId == widget.lote.id).toList();
+    final pend = (await _service.obtenerPendientes()).where((r) => r.esDeteccion && r.loteId == widget.lote.id).toList();
     final res = await Future.wait([
       _service.obtenerPlantasPorLote(widget.lote.id),
       _service.obtenerHistorialPorLote(widget.lote.id),
@@ -62,7 +68,9 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
   }
 
   Future<void> _recargar() async {
-    setState(() => _future = _cargar());
+    setState(() {
+      _future = _cargar();
+    });
     try {
       await _future;
     } catch (_) {}
@@ -76,24 +84,16 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.lote.nombreLote)),
+      appBar: AppBar(title: Text(widget.lote.nombreLote), actions: [
+        BotonFiltroHistorial(filtro: _filtroHistorial, onCambio: (f) => setState(() => _filtroHistorial = f)),
+        const BotonAyudaEstados(),
+      ]),
       body: FutureBuilder<_Datos>(
         future: _future,
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
           if (snap.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.wifi_off, size: 44, color: AppColors.textMuted),
-                  const SizedBox(height: 12),
-                  Text(snap.error.toString(), textAlign: TextAlign.center, style: const TextStyle(color: AppColors.danger)),
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(onPressed: _recargar, icon: const Icon(Icons.refresh), label: const Text('Reintentar')),
-                ]),
-              ),
-            );
+            return ErrorReintentar(error: snap.error, onReintentar: _recargar);
           }
           return RefreshIndicator(onRefresh: _recargar, child: _contenido(snap.data!));
         },
@@ -101,7 +101,8 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
     );
   }
 
-  Widget _contenido(_Datos d) {
+  Widget _contenido(_Datos todo) {
+    final d = _Datos(todo.plantas, todo.registros.where((r) => _filtroHistorial.cumple(r.tipo, r.fechaDeteccion)).toList(), todo.pendientes);
     // Registros por planta (el servidor ya los entrega del más reciente al más antiguo).
     final porPlanta = <int, List<AfectacionEnfermedad>>{};
     for (final r in d.registros) {
@@ -159,16 +160,15 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
           afectadas: afectadas,
           ultima: ultima,
           plantaUltima: plantaUltima,
-          pendientes: d.pendientes.length,
           onPlanta: _abrirPlanta,
         ),
         if (enfermedades.isNotEmpty)
-          SeccionInfo(
-            titulo: 'Enfermedades y plagas en el lote',
-            icono: Icons.coronavirus_outlined,
-            hijo: Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final e in enfermedades) _ChipEnfermedad(nombre: e.nombre, nivel: e.nivel, n: e.n),
-            ]),
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              'En el lote: ${enfermedades.map((e) => '${e.nombre} (${e.n})').join(' · ')}',
+              style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+            ),
           ),
         SeccionInfo(
           titulo: 'Plantas del lote',
@@ -179,7 +179,9 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
               ChoiceChip(label: Text('Con registros (${afectadas.length})'), selected: _filtro == _Filtro.conRegistros, onSelected: (_) => setState(() => _filtro = _Filtro.conRegistros)),
               ChoiceChip(label: Text('Sin registros (${d.plantas.length - afectadas.length})'), selected: _filtro == _Filtro.sinRegistros, onSelected: (_) => setState(() => _filtro = _Filtro.sinRegistros)),
             ]),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
+            const Text(ayudaFilaColumna, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+            const SizedBox(height: 8),
             if (visibles.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 24),
@@ -208,7 +210,6 @@ class _Panel extends StatelessWidget {
   final List<Planta> afectadas;
   final AfectacionEnfermedad? ultima;
   final Planta? plantaUltima;
-  final int pendientes;
   final void Function(Planta) onPlanta;
   const _Panel({
     required this.lote,
@@ -216,89 +217,39 @@ class _Panel extends StatelessWidget {
     required this.afectadas,
     required this.ultima,
     required this.plantaUltima,
-    required this.pendientes,
     required this.onPlanta,
   });
 
   @override
   Widget build(BuildContext context) {
-    final detalle = [
-      lote.codigoLote,
-      if (lote.ubicacion != null && lote.ubicacion!.isNotEmpty) lote.ubicacion!,
-      if (lote.areaHectareas != null) '${lote.areaHectareas!.toStringAsFixed(lote.areaHectareas! % 1 == 0 ? 0 : 2)} ha',
-    ].join(' · ');
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(colors: [AppColors.primary, AppColors.primaryLight], begin: Alignment.topLeft, end: Alignment.bottomRight),
         borderRadius: BorderRadius.circular(20),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(detalle, style: TextStyle(color: Colors.white.withAlpha(210), fontSize: 12.5)),
-          const SizedBox(height: 12),
-          Row(children: [
-            _Cifra('$totalPlantas', totalPlantas == 1 ? 'Planta' : 'Plantas'),
-            _Cifra('${afectadas.length}', 'Con registros'),
-            _Cifra('${totalPlantas - afectadas.length}', 'Sin registros'),
-          ]),
-          const SizedBox(height: 14),
-          Divider(color: Colors.white.withAlpha(60), height: 1),
-          const SizedBox(height: 12),
-          Text('PLANTAS CON REGISTROS', style: TextStyle(color: Colors.white.withAlpha(200), fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
-          const SizedBox(height: 8),
-          if (afectadas.isEmpty)
-            const Text('Ninguna planta tiene registros.', style: TextStyle(color: Colors.white, fontSize: 13))
-          else
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final p in afectadas)
-                InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => onPlanta(p),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(color: Colors.white.withAlpha(36), borderRadius: BorderRadius.circular(10)),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.local_florist, size: 14, color: Colors.white),
-                      const SizedBox(width: 5),
-                      Text(p.codigoPlanta, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
-                    ]),
-                  ),
-                ),
-            ]),
-          const SizedBox(height: 14),
-          Text('ÚLTIMA REGISTRADA', style: TextStyle(color: Colors.white.withAlpha(200), fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
-          const SizedBox(height: 6),
-          if (ultima == null)
-            const Text('Aún no hay registros en este lote.', style: TextStyle(color: Colors.white, fontSize: 13))
-          else
-            InkWell(
-              onTap: plantaUltima == null ? null : () => onPlanta(plantaUltima!),
-              child: Row(children: [
-                const Icon(Icons.event_available_outlined, size: 18, color: Colors.white),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Planta ${ultima!.codigoPlanta ?? ultima!.plantaId} · ${fechaCorta(ultima!.fechaDeteccion)} (${haceCuanto(ultima!.fechaDeteccion)})',
-                    style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ]),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          _Cifra('$totalPlantas', totalPlantas == 1 ? 'Planta' : 'Plantas'),
+          _Cifra('${afectadas.length}', 'Con registros'),
+          _Cifra('${totalPlantas - afectadas.length}', 'Sin registros'),
+        ]),
+        const SizedBox(height: 14),
+        Divider(color: Colors.white.withAlpha(60), height: 1),
+        const SizedBox(height: 12),
+        Text('Última registrada', style: TextStyle(color: Colors.white.withAlpha(200), fontSize: 12)),
+        const SizedBox(height: 4),
+        if (ultima == null)
+          const Text('Aún no hay registros en este lote.', style: TextStyle(color: Colors.white, fontSize: 13))
+        else
+          InkWell(
+            onTap: plantaUltima == null ? null : () => onPlanta(plantaUltima!),
+            child: Text(
+              '${etiquetaPlantaCorta(ultima!.codigoPlanta)} · ${fechaCorta(ultima!.fechaDeteccion)} (${haceCuanto(ultima!.fechaDeteccion)})',
+              style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
             ),
-          if (pendientes > 0) ...[
-            const SizedBox(height: 12),
-            Row(children: [
-              const Icon(Icons.cloud_upload_outlined, size: 16, color: Color(0xFFFCD34D)),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text('$pendientes pendiente${pendientes == 1 ? '' : 's'} de enviar (guardado${pendientes == 1 ? '' : 's'} en este teléfono)',
-                    style: const TextStyle(color: Color(0xFFFCD34D), fontSize: 12, fontWeight: FontWeight.w600)),
-              ),
-            ]),
-          ],
-        ],
-      ),
+          ),
+      ]),
     );
   }
 }
@@ -317,23 +268,6 @@ class _Cifra extends StatelessWidget {
       );
 }
 
-class _ChipEnfermedad extends StatelessWidget {
-  final String nombre;
-  final String? nivel;
-  final int n;
-  const _ChipEnfermedad({required this.nombre, required this.nivel, required this.n});
-
-  @override
-  Widget build(BuildContext context) {
-    final (fg, bg) = nivel != null && nivel!.isNotEmpty ? NivelBadge.colores(nivel!) : (AppColors.textMuted, AppColors.surfaceTonal);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
-      child: Text('$nombre · $n', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: fg)),
-    );
-  }
-}
-
 class _TarjetaPlanta extends StatelessWidget {
   final Planta planta;
   final List<AfectacionEnfermedad> registros;
@@ -341,27 +275,10 @@ class _TarjetaPlanta extends StatelessWidget {
   final VoidCallback onTap;
   const _TarjetaPlanta({required this.planta, required this.registros, required this.pendientes, required this.onTap});
 
-  static (Color, Color, String) _estilo(String estado) {
-    switch (estado) {
-      case 'ENFERMA':
-        return (AppColors.danger, AppColors.dangerSoft, 'Enferma');
-      case 'EN_PRODUCCION':
-        return (AppColors.secondaryDark, AppColors.primarySoft, 'En producción');
-      case 'INACTIVA':
-        return (AppColors.textMuted, AppColors.surfaceTonal, 'Inactiva');
-      default:
-        return (AppColors.primaryLight, AppColors.primarySoft, 'Activa');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final (fg, bg, etiqueta) = _estilo(planta.estadoPlanta);
+    final estado = estadoDesdeAfectaciones(registros.map((r) => r.estado));
     final n = registros.length;
-    String? nivelMax;
-    for (final r in registros) {
-      if (r.nivelImportancia != null && rangoNivel(r.nivelImportancia) < rangoNivel(nivelMax)) nivelMax = r.nivelImportancia;
-    }
     final ultima = n == 0 ? null : registros.first.fechaDeteccion;
     return Material(
       color: Colors.white,
@@ -376,13 +293,13 @@ class _TarjetaPlanta extends StatelessWidget {
             Container(
               width: 46,
               height: 46,
-              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
-              child: Icon(Icons.local_florist, color: fg),
+              decoration: BoxDecoration(color: estado.fondo, borderRadius: BorderRadius.circular(12)),
+              child: Icon(Icons.local_florist, color: estado.color),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Planta ${planta.codigoPlanta}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primary)),
+                Text('${etiquetaPlantaCorta(planta.codigoPlanta)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primary)),
                 const SizedBox(height: 2),
                 Text(
                   n == 0 ? 'Sin registros' : '$n ${n == 1 ? 'registro' : 'registros'} · último ${haceCuanto(ultima)}',
@@ -390,12 +307,7 @@ class _TarjetaPlanta extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Wrap(spacing: 6, runSpacing: 4, children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
-                    child: Text(etiqueta, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
-                  ),
-                  if (nivelMax != null) NivelBadge('Máx. $nivelMax'),
+                  EstadoPlantaChip(estado),
                   if (pendientes > 0)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

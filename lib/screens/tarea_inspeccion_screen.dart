@@ -1,0 +1,336 @@
+import '../utils/planta.dart';
+import 'package:flutter/material.dart';
+import '../models/afectacion_enfermedad.dart';
+import '../models/lote.dart';
+import '../models/planta.dart';
+import '../models/registro_pendiente.dart';
+import '../models/severidad.dart';
+import '../models/tarea.dart';
+import '../services/api_client.dart';
+import '../services/cambios.dart';
+import '../services/erp_service.dart';
+import '../services/sanidad_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/dialogo_eliminar.dart';
+import '../widgets/error_reintentar.dart';
+import '../widgets/seccion_info.dart';
+import 'registrar_afectacion_screen.dart';
+import 'registrar_seguimiento_screen.dart';
+
+class _Datos {
+  _Datos(this.lote, this.plantas, this.afectaciones, this.detectadas, this.pendientes, this.hallazgosEnCola);
+  final Lote lote;
+  final List<Planta> plantas; // las de la tarea, o todas las del lote
+  final List<AfectacionEnfermedad> afectaciones; // a reinspeccionar en esta tarea
+  final int detectadas; // hallazgos nuevos ya registrados en esta tarea
+  final List<RegistroPendiente> pendientes; // lo de esta labor que aún no llega al servidor
+  final int hallazgosEnCola;
+}
+
+/// Tarea «Inspeccion Fitosanitaria». Sirve para inspeccionar (una DETECCION por planta afectada;
+/// las sanas no se registran) y para reinspeccionar (un SEGUIMIENTO por cada afectación activa).
+class TareaInspeccionScreen extends StatefulWidget {
+  final TareaSanidad tarea;
+  const TareaInspeccionScreen({super.key, required this.tarea});
+
+  @override
+  State<TareaInspeccionScreen> createState() => _TareaInspeccionScreenState();
+}
+
+class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
+  final _sanidad = SanidadService();
+  final _erp = ErpService();
+  late Future<_Datos> _future = _cargar();
+  bool _finalizando = false;
+  String? _error;
+
+  TareaSanidad get _t => widget.tarea;
+
+  Future<_Datos> _cargar() async {
+    final r = await Future.wait([_sanidad.obtenerLotes(), _sanidad.obtenerPlantasPorLote(_t.loteId), _sanidad.afectacionesDelLote(_t.loteId)]);
+    final lote = (r[0] as List<Lote>).where((l) => l.id == _t.loteId).firstOrNull;
+    if (lote == null) throw ApiException('El lote de esta labor no está disponible.');
+    final ids = _t.plantas.map((p) => p.id).toSet();
+    final plantas = (r[1] as List<Planta>).where((p) => _t.todoElLote || ids.contains(p.id)).toList();
+    final delLote = r[2] as List<AfectacionEnfermedad>;
+    final pendientes = (await _sanidad.obtenerPendientes()).where((p) => p.tareaId == _t.id).toList();
+    final hallazgos = pendientes.where((p) => p.esDeteccion).length;
+    return _Datos(lote, plantas, afectacionesDeTarea(_t, delLote), delLote.where((a) => a.tareaId == _t.id && a.idLocal == null).length, pendientes, hallazgos);
+  }
+
+  Future<void> _recargar() async {
+    setState(() {
+      _error = null;
+      _future = _cargar();
+    });
+    try {
+      await _future;
+    } catch (_) {}
+  }
+
+  Future<void> _reinspeccionar(AfectacionEnfermedad a) async {
+    final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => RegistrarSeguimientoScreen(afectacion: a, tarea: _t)));
+    if (ok == true && mounted) _recargar();
+  }
+
+  Future<void> _registrarHallazgo(_Datos d) async {
+    final planta = d.plantas.length == 1
+        ? d.plantas.first
+        : await showModalBottomSheet<Planta>(
+            context: context,
+            isScrollControlled: true,
+            showDragHandle: true,
+            builder: (_) => _SelectorPlanta(plantas: d.plantas),
+          );
+    if (planta == null || !mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => RegistrarAfectacionScreen(lote: d.lote, planta: planta, tareaId: _t.id)),
+    );
+    if (mounted) _recargar();
+  }
+
+  /// Activa y sin reinspeccionar en esta labor (ni enviada ni en la cola).
+  bool _sinReinspeccionar(_Datos d, AfectacionEnfermedad a) =>
+      a.activa && a.eventoDeTarea(_t.id, tipo: 'SEGUIMIENTO') == null && !_reinspeccionEnCola(d, a);
+
+  /// La reinspección ya está guardada en el teléfono, a la espera de enviarse.
+  bool _reinspeccionEnCola(_Datos d, AfectacionEnfermedad a) => d.pendientes.any((p) =>
+      p.operacion == OperacionCola.seguimiento && (a.idLocal != null ? p.dependeDe == a.idLocal : p.carga?['afectacion_id'] == a.registroId));
+
+  /// Regla: con plantas concretas no se finaliza sin reinspeccionar sus afectaciones activas.
+  /// Si la labor es de todo el lote se piden igual, y finalizar con alguna pendiente exige
+  /// una confirmación explícita.
+  Future<void> _finalizar(_Datos d) async {
+    final faltan = d.afectaciones.where((a) => _sinReinspeccionar(d, a)).length;
+    final nFaltan = '$faltan ${faltan == 1 ? 'afectación activa' : 'afectaciones activas'}';
+    if (faltan > 0 && !_t.todoElLote) {
+      setState(() => _error = 'Falta reinspeccionar $nFaltan.');
+      return;
+    }
+    final hallazgos = d.detectadas + d.hallazgosEnCola;
+    final reinspecciones = d.afectaciones.where((a) => a.eventoDeTarea(_t.id, tipo: 'SEGUIMIENTO') != null || _reinspeccionEnCola(d, a)).length;
+    final seguro = faltan > 0
+        ? await confirmarAccion(
+            context,
+            titulo: '¿Finalizar sin reinspeccionar todo?',
+            mensaje: 'Quedan $nFaltan del lote sin reinspeccionar.',
+            confirmar: 'Finalizar igual',
+            icono: Icons.warning_amber_rounded,
+            peligro: true,
+          )
+        : await confirmarAccion(
+            context,
+            titulo: '¿Finalizar labor?',
+            mensaje: hallazgos == 0 && reinspecciones == 0
+                ? 'Sin hallazgos: las plantas quedan como sanas.'
+                : '${hallazgos == 1 ? '1 hallazgo' : '$hallazgos hallazgos'} · ${reinspecciones == 1 ? '1 reinspección' : '$reinspecciones reinspecciones'}',
+            confirmar: 'Finalizar',
+            icono: Icons.task_alt,
+          );
+    if (!seguro || !mounted) return;
+    setState(() {
+      _finalizando = true;
+      _error = null;
+    });
+    Future<void> guardarEnCola() async {
+      await _sanidad.encolarFinalizar(_t);
+      avisarCambioDeDatos();
+      if (!mounted) return;
+      await avisarGuardadoSinConexion(context);
+      if (mounted) Navigator.pop(context, true);
+    }
+
+    try {
+      if (d.pendientes.isNotEmpty || sanidadSinConexion.value) {
+        await guardarEnCola(); // debe llegar después de lo que esta labor tiene en la cola
+        return;
+      }
+      await _erp.finalizarTarea(_t.id);
+      avisarCambioDeDatos();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Labor finalizada.')));
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (ApiClient.esReintentable(e)) {
+        await guardarEnCola();
+      } else if (mounted) {
+        setState(() => _error = textoErrorEnvioLabor(e));
+      }
+    } finally {
+      if (mounted) setState(() => _finalizando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(_t.tipo)),
+      body: FutureBuilder<_Datos>(
+        future: _future,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+          if (snap.hasError) return ErrorReintentar(error: snap.error, mensaje: textoErrorLabores(snap.error), onReintentar: _recargar);
+          final d = snap.data!;
+          return RefreshIndicator(onRefresh: _recargar, child: _contenido(d));
+        },
+      ),
+    );
+  }
+
+  Widget _contenido(_Datos d) {
+    final alcance = _t.todoElLote ? 'todo el lote (${d.plantas.length} plantas)' : '${d.plantas.length} ${d.plantas.length == 1 ? 'planta' : 'plantas'}';
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+      children: [
+        Panel(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${d.lote.nombreLote} · ${d.lote.codigoLote}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primary)),
+            Text('Alcance: $alcance', style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
+            if (_t.observacion?.trim().isNotEmpty == true) ...[
+              const SizedBox(height: 6),
+              Text(_t.observacion!.trim(), style: const TextStyle(fontSize: 13)),
+            ],
+          ]),
+        ),
+        if (d.afectaciones.isNotEmpty)
+          SeccionInfo(
+            titulo: 'Afectaciones a reinspeccionar',
+            icono: Icons.track_changes,
+            hijo: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  _t.todoElLote ? 'Labor de todo el lote: reinspecciona las activas antes de finalizar.' : 'Reinspecciona cada una antes de finalizar.',
+                  style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                ),
+              ),
+              for (final a in d.afectaciones) Padding(padding: const EdgeInsets.only(bottom: 10), child: _TarjetaAfectacion(afectacion: a, tareaId: _t.id, enCola: _reinspeccionEnCola(d, a), onReinspeccionar: () => _reinspeccionar(a))),
+            ]),
+          ),
+        SeccionInfo(
+          titulo: 'Hallazgos nuevos',
+          icono: Icons.add_circle_outline,
+          hijo: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(
+              'Registra solo las plantas afectadas; las sanas no se registran. '
+              'Registrados en esta labor: ${d.detectadas}${d.hallazgosEnCola == 0 ? '' : ' · sin enviar: ${d.hallazgosEnCola}'}.',
+              style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted, height: 1.35),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: d.plantas.isEmpty ? null : () => _registrarHallazgo(d),
+              icon: const Icon(Icons.add),
+              label: const Text('Registrar hallazgo'),
+            ),
+          ]),
+        ),
+        if (_error != null)
+          Container(
+            margin: const EdgeInsets.only(top: 16),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: AppColors.dangerSoft, borderRadius: BorderRadius.circular(10)),
+            child: Semantics(liveRegion: true, child: Text(_error!, style: const TextStyle(color: AppColors.danger))),
+          ),
+        const SizedBox(height: 20),
+        ElevatedButton.icon(
+          onPressed: _finalizando ? null : () => _finalizar(d),
+          icon: const Icon(Icons.task_alt),
+          label: Text(_finalizando ? 'Finalizando...' : 'Finalizar labor'),
+        ),
+      ],
+    );
+  }
+}
+
+class _TarjetaAfectacion extends StatelessWidget {
+  final AfectacionEnfermedad afectacion;
+  final int tareaId;
+  final bool enCola;
+  final VoidCallback onReinspeccionar;
+  const _TarjetaAfectacion({required this.afectacion, required this.tareaId, required this.enCola, required this.onReinspeccionar});
+
+  @override
+  Widget build(BuildContext context) {
+    final a = afectacion;
+    final hecho = a.eventoDeTarea(tareaId, tipo: 'SEGUIMIENTO');
+    final sev = Severidad.deClave(a.severidad);
+    return Panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(a.enfermedad ?? a.tipo.titulo, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.primary)),
+        Text(
+          '${etiquetaPlantaCorta(a.codigoPlanta)}${sev == null ? '' : ' · Severidad ${sev.etiqueta.toLowerCase()}'} · ${etiquetaEstadoAfectacion(a.estado)}',
+          style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+        ),
+        const SizedBox(height: 8),
+        if (enCola)
+          const Text('Reinspección guardada: se enviará al volver la conexión.', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.secondaryDark))
+        else if (hecho != null)
+          Row(children: [
+            const Icon(Icons.check_circle, size: 18, color: AppColors.secondaryDark),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Reinspeccionada: ${ResultadoSeguimiento.deClave(hecho.resultado)?.etiqueta ?? hecho.resultado}',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.secondaryDark),
+              ),
+            ),
+          ])
+        else
+          OutlinedButton(onPressed: onReinspeccionar, child: const Text('Registrar reinspección')),
+      ]),
+    );
+  }
+}
+
+/// Lista con búsqueda: un lote puede tener cientos de plantas.
+class _SelectorPlanta extends StatefulWidget {
+  final List<Planta> plantas;
+  const _SelectorPlanta({required this.plantas});
+
+  @override
+  State<_SelectorPlanta> createState() => _SelectorPlantaState();
+}
+
+class _SelectorPlantaState extends State<_SelectorPlanta> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _q.trim().toLowerCase();
+    final visibles = q.isEmpty ? widget.plantas : widget.plantas.where((p) => p.codigoPlanta.toLowerCase().contains(q)).toList();
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.75,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: TextField(
+              onChanged: (v) => setState(() => _q = v),
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar planta por código'),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Align(alignment: Alignment.centerLeft, child: Text(ayudaFilaColumna, style: TextStyle(fontSize: 12, color: AppColors.textMuted))),
+          ),
+          Expanded(
+            child: visibles.isEmpty
+                ? const Center(child: Text('Ninguna planta coincide.', style: TextStyle(color: AppColors.textMuted)))
+                : ListView.builder(
+                    itemCount: visibles.length,
+                    itemBuilder: (_, i) => ListTile(
+                      leading: const Icon(Icons.local_florist_outlined, color: AppColors.primaryLight),
+                      title: Text(etiquetaPlantaCorta(visibles[i].codigoPlanta)),
+                      subtitle: visibles[i].afectacionesActivas > 0 ? Text('${visibles[i].afectacionesActivas} afectación(es) activa(s)') : null,
+                      onTap: () => Navigator.pop(context, visibles[i]),
+                    ),
+                  ),
+          ),
+        ]),
+      ),
+    );
+  }
+}

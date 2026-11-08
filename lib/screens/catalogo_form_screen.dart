@@ -90,8 +90,6 @@ class _CatalogoFormScreenState extends State<CatalogoFormScreen> {
     if (!_sucio) setState(() => _sucio = true);
   }
 
-  String? _opt(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
-
   Future<void> _elegirFoto() async {
     try {
       final p = await ImagenLocal.instance.elegirDeGaleria();
@@ -123,10 +121,8 @@ class _CatalogoFormScreenState extends State<CatalogoFormScreen> {
     final nombre = _nombre.text.trim();
     final seguro = await confirmarAccion(
       context,
-      titulo: _editando ? '¿Seguro que deseas guardar los cambios?' : '¿Seguro que deseas guardar ${widget.tipo.conArticulo}?',
-      mensaje: _editando
-          ? 'Se actualizará "$nombre" en la base de datos.'
-          : 'Se agregará "$nombre" a la base de datos.',
+      titulo: _editando ? '¿Guardar cambios?' : '¿Guardar ${widget.tipo.conArticulo}?',
+      mensaje: nombre,
       icono: Icons.save_outlined,
     );
     if (!seguro || !mounted) return;

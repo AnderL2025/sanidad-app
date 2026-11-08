@@ -1,21 +1,64 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 import 'almacenamiento_local.dart';
 import 'auth_service.dart';
+import 'cambios.dart';
+import 'cliente_http.dart';
+
+/// Texto de un error del servidor: `message` puede ser texto o lista (Sanidad, ERP y login).
+String? mensajeDelServidor(dynamic cuerpo) {
+  if (cuerpo is! Map) return null;
+  final m = cuerpo['message'];
+  if (m == null) return null;
+  return m is List ? m.join('\n') : m.toString();
+}
+
+/// Decodifica una respuesta; lo que no sea JSON (p. ej. una página de error) se trata como vacío.
+dynamic decodificar(String cuerpo) {
+  if (cuerpo.isEmpty) return null;
+  try {
+    return jsonDecode(cuerpo);
+  } on FormatException {
+    return null;
+  }
+}
+
+/// Mensaje para mostrar al usuario a partir de cualquier error.
+String textoError(Object? e) {
+  if (e is ApiException || e is AuthException) return e.toString();
+  if (e != null && ApiClient.esErrorDeRed(e)) {
+    return 'No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.';
+  }
+  return 'Ocurrió un error inesperado. Inténtalo de nuevo.';
+}
+
+/// Mensaje al fallar una consulta: sin red, lo que falta es tener esa información guardada.
+String textoErrorConsulta(Object? e) => e != null && ApiClient.esErrorDeRed(e)
+    ? 'No hay conexión y esta información aún no está guardada en el teléfono. Se descargará cuando vuelva la red.'
+    : textoError(e);
 
 /// Cliente HTTP con la sesión del usuario. Se usa para dos servidores:
 ///  - `ApiClient()`      → backend de Sanidad (puerto 3007).
 ///  - `ApiClient.erp()`  → ERP agronómico (puerto 3006): lotes, plantas, tareas, insumos.
 /// Ambos reciben el mismo `Authorization: Bearer`; si responden 401 se renueva la sesión una vez.
 class ApiClient {
-  ApiClient() : baseUrl = ApiConfig.sanidadBase, _prefijoCache = '';
-  ApiClient.erp() : baseUrl = ApiConfig.erpBase, _prefijoCache = 'erp:';
+  ApiClient({http.Client? cliente})
+      : baseUrl = ApiConfig.sanidadBase,
+        _prefijoCache = '',
+        _inyectado = cliente;
+  ApiClient.erp({http.Client? cliente})
+      : baseUrl = ApiConfig.erpBase,
+        _prefijoCache = 'erp:',
+        _inyectado = cliente;
 
   final String baseUrl;
   final String _prefijoCache;
+  final http.Client? _inyectado;
+  http.Client get _http => _inyectado ?? ClienteHttp.instancia;
 
   Future<Map<String, String>> _headers({bool conContentType = false}) async {
     final token = await AuthService.instance.obtenerToken();
@@ -25,66 +68,128 @@ class ApiClient {
     };
   }
 
-  static const Duration _timeout = Duration(seconds: 15);
+  /// Las lecturas fallan rápido para pasar a lo guardado; los envíos esperan más.
+  static const Duration esperaLectura = Duration(seconds: 5);
+  static const Duration esperaEnvio = Duration(seconds: 15);
+
+  bool get _esSanidad => _prefijoCache.isEmpty;
+
+  /// En modo debug deja en la consola cada petición lenta o fallida, con su causa técnica.
+  void _registrar(String metodo, String path, Stopwatch reloj, Object resultado) {
+    if (!kDebugMode) return;
+    final ms = reloj.elapsedMilliseconds;
+    if (resultado is int && resultado < 400 && ms < 1500) return;
+    debugPrint('[red] $metodo $baseUrl$path → $resultado en $ms ms');
+  }
+
+  /// Cualquier respuesta prueba que el servidor está; un error de red, que no.
+  void _anotarConexion(bool hay) {
+    if (!_esSanidad) return;
+    if (!hay) ClienteHttp.reiniciarConexiones();
+    if (sanidadSinConexion.value != !hay) sanidadSinConexion.value = !hay;
+  }
 
   /// true si el error significa "no hay conexión con el servidor".
   static bool esErrorDeRed(Object e) =>
       e is SocketException || e is http.ClientException || e is TimeoutException;
 
+  /// true si conviene guardar y reintentar: sin red, o el servidor o el ERP no disponibles.
+  static bool esReintentable(Object e) =>
+      esErrorDeRed(e) || (e is ApiException && const {502, 503, 504}.contains(e.statusCode));
+
   /// Envía la petición; ante un 401 renueva la sesión (refresh token) y la repite una sola vez.
-  Future<http.Response> _enviar(Future<http.Response> Function(Map<String, String> h) peticion, {bool conContentType = false}) async {
-    var res = await peticion(await _headers(conContentType: conContentType)).timeout(_timeout);
+  Future<http.Response> _enviar(String metodo, String path, Future<http.Response> Function(Map<String, String> h) peticion,
+      {bool conContentType = false, Duration espera = esperaEnvio}) async {
+    final reloj = Stopwatch()..start();
+    http.Response res;
+    try {
+      res = await peticion(await _headers(conContentType: conContentType)).timeout(espera);
+    } catch (e) {
+      _registrar(metodo, path, reloj, e);
+      if (esErrorDeRed(e)) _anotarConexion(false);
+      rethrow;
+    }
+    _registrar(metodo, path, reloj, res.statusCode);
+    _anotarConexion(true);
     if (res.statusCode == 401) {
       if (await AuthService.instance.refrescar()) {
-        res = await peticion(await _headers(conContentType: conContentType)).timeout(_timeout);
+        res = await peticion(await _headers(conContentType: conContentType)).timeout(espera);
       } else if (AuthService.instance.ultimaRenovacionRechazada) {
         // El servidor rechazó el refresh token: la sesión caducó de verdad.
         await AuthService.instance.cerrarSesionYVolverALogin();
+      } else {
+        // El token venció y no hay red para renovarlo: la sesión se conserva y se reintenta luego.
+        throw http.ClientException('No se pudo renovar la sesión por falta de conexión');
       }
     }
     return res;
+  }
+
+  /// true si el servidor responde, aunque sea con un error.
+  Future<bool> alcanzable() async {
+    try {
+      await _http.get(Uri.parse('$baseUrl/health')).timeout(const Duration(seconds: 4));
+      _anotarConexion(true);
+      return true;
+    } catch (_) {
+      _anotarConexion(false);
+      return false;
+    }
   }
 
   /// GET con caché local: si va bien, guarda la respuesta; si no hay red,
   /// devuelve la última respuesta guardada (si existe).
   Future<dynamic> get(String path, {bool usarCache = true}) async {
     final clave = '$_prefijoCache$path';
+    // Si ya se sabe que no hay conexión, se usa lo guardado sin esperar al servidor.
+    if (usarCache && _esSanidad && sanidadSinConexion.value) {
+      final local = await _leerGuardado(clave);
+      if (local != null) return local;
+    }
     try {
-      final res = await _enviar((h) => http.get(Uri.parse('$baseUrl$path'), headers: h));
+      final res = await _enviar('GET', path, (h) => _http.get(Uri.parse('$baseUrl$path'), headers: h), espera: esperaLectura);
       final decoded = _handle(res);
-      if (usarCache) await AlmacenamientoLocal.instance.guardarCache(clave, res.body);
+      datosLocalesDesde.value = null;
+      if (usarCache) {
+        try {
+          await AlmacenamientoLocal.instance.guardarCache(clave, res.body);
+        } catch (_) {
+          // La caché es un complemento: si no se puede guardar, la respuesta sigue siendo válida.
+        }
+      }
       return decoded;
     } catch (e) {
-      if (usarCache && esErrorDeRed(e)) {
-        final guardado = await AlmacenamientoLocal.instance.leerCache(clave);
-        if (guardado != null && guardado.isNotEmpty) return jsonDecode(guardado);
+      if (usarCache && esReintentable(e)) {
+        final local = await _leerGuardado(clave);
+        if (local != null) return local;
       }
       rethrow;
     }
   }
 
+  Future<dynamic> _leerGuardado(String clave) async {
+    final g = await AlmacenamientoLocal.instance.leerCacheConFecha(clave);
+    if (g == null || g.cuerpo.isEmpty) return null;
+    datosLocalesDesde.value = g.fecha ?? DateTime.fromMillisecondsSinceEpoch(0);
+    return jsonDecode(g.cuerpo);
+  }
+
   Future<dynamic> post(String path, Map<String, dynamic> body) async {
-    final res = await _enviar((h) => http.post(Uri.parse('$baseUrl$path'), headers: h, body: jsonEncode(body)), conContentType: true);
+    final res = await _enviar('POST', path, (h) => _http.post(Uri.parse('$baseUrl$path'), headers: h, body: jsonEncode(body)), conContentType: true);
     return _handle(res);
   }
 
   Future<dynamic> patch(String path, Map<String, dynamic> body) async {
-    final res = await _enviar((h) => http.patch(Uri.parse('$baseUrl$path'), headers: h, body: jsonEncode(body)), conContentType: true);
+    final res = await _enviar('PATCH', path, (h) => _http.patch(Uri.parse('$baseUrl$path'), headers: h, body: jsonEncode(body)), conContentType: true);
     return _handle(res);
   }
 
   dynamic _handle(http.Response res) {
-    final decoded = res.body.isNotEmpty ? jsonDecode(res.body) : null;
+    final decoded = decodificar(res.body);
     if (res.statusCode >= 200 && res.statusCode < 300) return decoded;
-
-    String mensaje = 'Error del servidor (${res.statusCode})';
-    if (decoded is Map && decoded['message'] != null) {
-      final m = decoded['message'];
-      mensaje = m is List ? m.join('\n') : m.toString();
-    }
-    if (res.statusCode == 401) {
-      mensaje = 'Tu sesión expiró o no es válida. Vuelve a iniciar sesión.';
-    }
+    final mensaje = res.statusCode == 401
+        ? 'Tu sesión expiró o no es válida. Vuelve a iniciar sesión.'
+        : mensajeDelServidor(decoded) ?? 'Error del servidor (${res.statusCode})';
     throw ApiException(mensaje, statusCode: res.statusCode);
   }
 }

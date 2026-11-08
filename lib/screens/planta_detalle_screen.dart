@@ -1,23 +1,25 @@
+import '../widgets/estado_planta_chip.dart';
+import '../models/estado_sanidad.dart';
+import '../utils/planta.dart';
 import 'package:flutter/material.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
-import '../models/severidad.dart';
 import '../services/cambios.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/error_reintentar.dart';
 import '../utils/agrupar_enfermedades.dart';
 import '../utils/fecha.dart';
-import '../utils/seguimiento.dart';
-import '../widgets/nivel_badge.dart';
+import '../widgets/botones_barra.dart';
+import '../widgets/filtros_historial.dart';
 import '../widgets/seccion_info.dart';
 import '../widgets/tarjeta_registro.dart';
 import 'enfermedad_planta_screen.dart';
-import 'seguimiento_planta_screen.dart';
 
 /// Ficha de una planta. Separa dos cosas:
-///  - Datos generales de la planta (siembra, estado general).
+///  - Datos generales de la planta (siembra y su estado según las afectaciones).
 ///  - Historial fitosanitario: los EVENTOS registrados (fecha — enfermedad). El estado
-///    general no reemplaza al historial: los eventos se conservan aunque la planta se recupere.
+///    no reemplaza al historial: los eventos se conservan aunque la planta se recupere.
 class PlantaDetalleScreen extends StatefulWidget {
   final Planta planta;
   final Lote lote;
@@ -36,13 +38,14 @@ class _Datos {
 class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
   final _service = SanidadService();
   late Future<_Datos> _future = _cargar();
+  FiltroHistorial _filtro = const FiltroHistorial();
 
   Future<_Datos> _cargar() async {
     final pend = (await _service.obtenerPendientes())
-        .where((r) => r.plantaId == widget.planta.id)
+        .where((r) => r.esDeteccion && r.plantaId == widget.planta.id)
         .map(ItemHistorial.dePendiente)
         .toList();
-    final srv = (await _service.obtenerHistorialPorPlanta(widget.planta.id)).map(ItemHistorial.deServidor).toList();
+    final srv = (await _service.obtenerHistorialPorPlanta(widget.planta.id, loteId: widget.planta.loteId)).map(ItemHistorial.deServidor).toList();
     return _Datos(srv, pend);
   }
 
@@ -63,7 +66,9 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
   }
 
   Future<void> _recargar() async {
-    setState(() => _future = _cargar());
+    setState(() {
+      _future = _cargar();
+    });
     try {
       await _future;
     } catch (_) {}
@@ -86,31 +91,19 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
     );
   }
 
-  void _abrirSeguimiento() {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => SeguimientoPlantaScreen(planta: widget.planta, lote: widget.lote)));
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Planta ${widget.planta.codigoPlanta}')),
+      appBar: AppBar(title: Text(etiquetaPlanta(widget.planta.codigoPlanta)), actions: [
+        BotonFiltroHistorial(filtro: _filtro, onCambio: (f) => setState(() => _filtro = f)),
+        const BotonAyudaEstados(),
+      ]),
       body: FutureBuilder<_Datos>(
         future: _future,
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
           if (snap.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.wifi_off, size: 44, color: AppColors.textMuted),
-                  const SizedBox(height: 12),
-                  Text(snap.error.toString(), textAlign: TextAlign.center, style: const TextStyle(color: AppColors.danger)),
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(onPressed: _recargar, icon: const Icon(Icons.refresh), label: const Text('Reintentar')),
-                ]),
-              ),
-            );
+            return ErrorReintentar(error: snap.error, onReintentar: _recargar);
           }
           return RefreshIndicator(onRefresh: _recargar, child: _contenido(snap.data!));
         },
@@ -121,17 +114,15 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
   Widget _contenido(_Datos d) {
     final grupos = agruparPorEnfermedad(d.servidor);
     final ultima = d.servidor.isEmpty ? null : d.servidor.first.fecha;
-    final activas = d.servidor.where((i) => estadoActivo(i.estadoAfectacion)).toList();
+    final visibles = d.servidor.where((i) => _filtro.cumple(i.tipo, i.fecha)).toList();
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
       children: [
-        _DatosPlanta(planta: widget.planta, lote: widget.lote),
+        _DatosPlanta(planta: widget.planta, lote: widget.lote, estado: estadoDesdeAfectaciones(d.servidor.map((i) => i.estadoAfectacion))),
         const SizedBox(height: 12),
         Row(children: [
-          _Tile(icono: Icons.fact_check_outlined, valor: '${d.servidor.length}', etiqueta: d.servidor.length == 1 ? 'Registro' : 'Registros'),
-          const SizedBox(width: 10),
-          _Tile(icono: Icons.coronavirus_outlined, valor: '${grupos.length}', etiqueta: grupos.length == 1 ? 'Afectación distinta' : 'Afectaciones distintas'),
+          _Tile(icono: Icons.fact_check_outlined, valor: '${d.servidor.length}', etiqueta: d.servidor.length == 1 ? 'Afectación' : 'Afectaciones'),
           const SizedBox(width: 10),
           _Tile(icono: Icons.event_outlined, valor: ultima == null ? '—' : haceCuanto(ultima), etiqueta: 'Última detección', pequeno: true),
         ]),
@@ -144,7 +135,6 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
               for (final i in d.pendientes) Padding(padding: const EdgeInsets.only(bottom: 10), child: TarjetaRegistro(item: i, mostrarPlanta: false)),
             ]),
           ),
-        if (d.servidor.isNotEmpty) _ActivasCard(activas: activas, onSeguimiento: _abrirSeguimiento),
         if (grupos.isEmpty && d.pendientes.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 36),
@@ -161,18 +151,25 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
             titulo: 'Historial fitosanitario',
             icono: Icons.history,
             hijo: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text(
-                'Toca un evento para ver su ficha técnica.',
-                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-              ),
-              const SizedBox(height: 12),
-              _Eventos(
-                items: d.servidor,
-                onTap: (i) {
-                  final g = grupos.where((x) => x.clave == i.clave).firstOrNull;
-                  if (g != null) _abrirEnfermedad(g);
-                },
-              ),
+              const Text('Toca una tarjeta para ver su ficha.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              const SizedBox(height: 10),
+              if (visibles.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(child: Text('Nada coincide con estos filtros.', style: TextStyle(color: AppColors.textMuted))),
+                ),
+              for (final i in visibles)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () {
+                      final g = grupos.where((x) => x.clave == i.clave).firstOrNull;
+                      if (g != null) _abrirEnfermedad(g);
+                    },
+                    child: TarjetaRegistro(item: i, mostrarPlanta: false),
+                  ),
+                ),
             ]),
           ),
         if (grupos.isNotEmpty) _asistente(grupos.first),
@@ -227,24 +224,11 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
 class _DatosPlanta extends StatelessWidget {
   final Planta planta;
   final Lote lote;
-  const _DatosPlanta({required this.planta, required this.lote});
-
-  static (Color, Color, String) _estilo(String estado) {
-    switch (estado) {
-      case 'ENFERMA':
-        return (AppColors.danger, AppColors.dangerSoft, 'Enferma');
-      case 'EN_PRODUCCION':
-        return (AppColors.secondaryDark, AppColors.primarySoft, 'En producción');
-      case 'INACTIVA':
-        return (AppColors.textMuted, AppColors.surfaceTonal, 'Inactiva');
-      default:
-        return (AppColors.primaryLight, AppColors.primarySoft, 'Activa');
-    }
-  }
+  final EstadoSanidad estado;
+  const _DatosPlanta({required this.planta, required this.lote, required this.estado});
 
   @override
   Widget build(BuildContext context) {
-    final (fg, bg, etiqueta) = _estilo(planta.estadoPlanta);
     final edad = edadDesde(planta.fechaSiembra);
     return Panel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -252,14 +236,14 @@ class _DatosPlanta extends StatelessWidget {
           Container(
             width: 52,
             height: 52,
-            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14)),
-            child: Icon(Icons.local_florist, color: fg, size: 28),
+            decoration: BoxDecoration(color: estado.fondo, borderRadius: BorderRadius.circular(14)),
+            child: Icon(Icons.local_florist, color: estado.color, size: 28),
           ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(planta.codigoPlanta, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.primary)),
-              Text('${lote.nombreLote} · ${lote.codigoLote}', style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
+              Text(etiquetaPlanta(planta.codigoPlanta), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.primary)),
+              Text('${lote.nombreLote} · ${planta.codigoPlanta}', style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
             ]),
           ),
         ]),
@@ -269,12 +253,8 @@ class _DatosPlanta extends StatelessWidget {
         _Fila('Fecha de siembra', planta.fechaSiembra == null ? 'Sin dato' : '${fechaCorta(planta.fechaSiembra)}${edad.isEmpty ? '' : ' · $edad'}'),
         const SizedBox(height: 8),
         Row(children: [
-          const SizedBox(width: 120, child: Text('Estado general', style: TextStyle(fontSize: 13, color: AppColors.textMuted))),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
-            child: Text(etiqueta, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: fg)),
-          ),
+          const SizedBox(width: 120, child: Text('Estado', style: TextStyle(fontSize: 13, color: AppColors.textMuted))),
+          EstadoPlantaChip(estado),
         ]),
       ]),
     );
@@ -313,133 +293,4 @@ class _Tile extends StatelessWidget {
           ]),
         ),
       );
-}
-
-/// Estado actual de las afectaciones de la planta, con acceso directo al seguimiento.
-/// El estado lo calcula el servidor; la fecha de la próxima reinspección la define el ERP.
-class _ActivasCard extends StatelessWidget {
-  final List<ItemHistorial> activas;
-  final VoidCallback onSeguimiento;
-  const _ActivasCard({required this.activas, required this.onSeguimiento});
-
-  @override
-  Widget build(BuildContext context) {
-    final hay = activas.isNotEmpty;
-    final sinTratar = activas.where((i) => i.estadoAfectacion == 'ABIERTA').length;
-    final enSeg = activas.length - sinTratar;
-    const ambar = Color(0xFF92400E);
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Panel(
-        fondo: hay ? const Color(0xFFFFFBEB) : AppColors.primarySoft,
-        borde: hay ? const Color(0xFFFCD34D) : AppColors.primarySoft,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(hay ? Icons.notification_important_outlined : Icons.task_alt, color: hay ? ambar : AppColors.primaryLight),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(
-                  hay ? '${activas.length} ${activas.length == 1 ? 'afectación activa' : 'afectaciones activas'}' : 'Sin afectaciones activas',
-                  style: TextStyle(fontWeight: FontWeight.w800, color: hay ? ambar : AppColors.primary),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  hay
-                      ? '${sinTratar > 0 ? '$sinTratar sin tratar' : ''}${sinTratar > 0 && enSeg > 0 ? ' · ' : ''}${enSeg > 0 ? '$enSeg en seguimiento' : ''}'
-                      : 'Todas las detecciones de esta planta ya fueron controladas o descartadas.',
-                  style: const TextStyle(fontSize: 12.5, height: 1.35),
-                ),
-              ]),
-            ),
-          ]),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: onSeguimiento,
-              icon: const Icon(Icons.track_changes, size: 18),
-              label: const Text('Ver seguimiento de la planta'),
-            ),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
-/// Historial como lista de eventos: "17 oct 2026 — Alternariosis".
-class _Eventos extends StatelessWidget {
-  final List<ItemHistorial> items;
-  final void Function(ItemHistorial) onTap;
-  const _Eventos({required this.items, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        for (var k = 0; k < items.length; k++)
-          InkWell(
-            onTap: () => onTap(items[k]),
-            child: IntrinsicHeight(
-              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                SizedBox(
-                  width: 24,
-                  child: Column(children: [
-                    Container(
-                      margin: const EdgeInsets.only(top: 5),
-                      width: 12,
-                      height: 12,
-                      decoration: BoxDecoration(
-                        color: k == 0 ? AppColors.primaryLight : Colors.white,
-                        border: Border.all(color: AppColors.primaryLight, width: 2),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    if (k < items.length - 1) Expanded(child: Container(width: 2, color: AppColors.border)),
-                  ]),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text.rich(TextSpan(children: [
-                        TextSpan(text: '${fechaCorta(items[k].fecha)} — ', style: const TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.w600)),
-                        TextSpan(text: items[k].enfermedad, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.primary)),
-                      ]), style: const TextStyle(fontSize: 14.5)),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                          Text(items[k].tipo.titulo, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
-                          if (items[k].nivel != null && items[k].nivel!.isNotEmpty) NivelBadge(items[k].nivel!),
-                          if (items[k].severidad != null)
-                            Text('· ${Severidad.deClave(items[k].severidad)?.etiqueta ?? items[k].severidad}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
-                          if (items[k].estadoAfectacion != null)
-                            Text('· ${etiquetaEstadoAfectacion(items[k].estadoAfectacion)}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
-                        ]),
-                      ),
-                      if (items[k].observacion != null && items[k].observacion!.trim().isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(items[k].observacion!.trim(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted, height: 1.3)),
-                        ),
-                      if (items[k].registradoPor != null && items[k].registradoPor!.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text('Registrado por ${items[k].registradoPor}', style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
-                        ),
-                    ]),
-                  ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.only(top: 2),
-                  child: Icon(Icons.chevron_right, size: 20, color: AppColors.textMuted),
-                ),
-              ]),
-            ),
-          ),
-      ],
-    );
-  }
 }

@@ -7,37 +7,31 @@ import '../models/enfermedad.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/registro_pendiente.dart';
 import '../models/severidad.dart';
+import '../models/tarea.dart';
 import '../models/tipo_afectacion.dart';
 import 'almacenamiento_local.dart';
 import '../config/api_config.dart';
 import 'api_client.dart';
 import 'auth_service.dart';
+import 'cambios.dart';
 
 /// Resultado de intentar registrar una afectación.
 enum ResultadoRegistro { enviado, guardadoLocal }
 
-/// Resumen de una sincronización de pendientes.
-class ResumenSync {
-  const ResumenSync({this.enviados = 0, this.rechazados = 0, this.pendientes = 0, this.sinConexion = false});
-  final int enviados; // llegaron al servidor
-  final int rechazados; // el servidor los rechazó (quedan en la lista con su motivo)
-  final int pendientes; // siguen en el dispositivo (incluye rechazados)
-  final bool sinConexion; // se detuvo por falta de red
-}
-
 /// Acceso a los datos de Sanidad. Lotes y plantas son del ERP (solo lectura); la bitácora
 /// fitosanitaria (detecciones, tratamientos, seguimientos) es del backend de Sanidad.
 class SanidadService {
-  final ApiClient _client = ApiClient(); // backend de Sanidad (3007)
+  SanidadService({ApiClient? cliente}) : _client = cliente ?? ApiClient();
+
+  final ApiClient _client; // backend de Sanidad (3007)
   // ERP agronómico (3006); con ApiConfig.lotesDeSanidad (temporal) lotes y plantas salen del backend de Sanidad.
   late final ApiClient _erp = ApiConfig.lotesDeSanidad ? _client : ApiClient.erp();
   String get _rutaLotes => ApiConfig.lotesDeSanidad ? '/modo-prueba/lotes' : '/lotes';
 
-  static bool _sincronizando = false;
   static final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
 
   /// uuid v4 para identificar un registro hecho en el teléfono (evita duplicados al reintentar).
-  static String _nuevoUuid() {
+  static String nuevoUuid() {
     final r = Random.secure();
     final b = List<int>.generate(16, (_) => r.nextInt(256));
     b[6] = (b[6] & 0x0f) | 0x40;
@@ -66,6 +60,8 @@ class SanidadService {
         'totalRegistros': f?['enfermedades'] ?? 0,
         'totalPlagas': f?['plagas'] ?? 0,
         'afectacionesActivas': f?['activas'] ?? 0,
+        'abiertas': f?['abiertas'] ?? 0,
+        'enSeguimiento': f?['en_seguimiento'] ?? 0,
         'ultimoRegistro': fechaCortaIso(f?['ultima_enfermedad']),
         'ultimaPlaga': fechaCortaIso(f?['ultima_plaga']),
       };
@@ -139,6 +135,7 @@ class SanidadService {
     required String codigoLote,
     required String codigoPlanta,
     TipoAfectacion tipo = TipoAfectacion.enfermedad,
+    int? tareaId,
   }) async {
     final usuario = await AuthService.instance.obtenerUsuarioActual();
     if (usuario == null) {
@@ -146,7 +143,7 @@ class SanidadService {
     }
     final ahora = DateTime.now();
     final registro = RegistroPendiente(
-      localId: _nuevoUuid(),
+      localId: nuevoUuid(),
       usuarioId: usuario.id,
       loteId: loteId,
       plantaId: plantaId,
@@ -160,19 +157,25 @@ class SanidadService {
       severidad: severidad.clave,
       catalogoId: catalogoId,
       tipo: tipo,
+      tareaId: tareaId,
     );
 
+    if (sanidadSinConexion.value) {
+      await AlmacenamientoLocal.instance.agregarPendiente(registro); // sin esperar al servidor
+      return ResultadoRegistro.guardadoLocal;
+    }
     try {
-      await _enviar(registro);
+      await enviarDeteccion(registro);
       return ResultadoRegistro.enviado;
     } catch (e) {
-      if (!ApiClient.esErrorDeRed(e)) rethrow;
+      if (!ApiClient.esReintentable(e)) rethrow;
       await AlmacenamientoLocal.instance.agregarPendiente(registro);
       return ResultadoRegistro.guardadoLocal;
     }
   }
 
-  Future<void> _enviar(RegistroPendiente r) async {
+  /// Envía una detección y devuelve el id de la afectación creada.
+  Future<int?> enviarDeteccion(RegistroPendiente r) async {
     var catalogoId = r.catalogoId;
     if (catalogoId == 0) {
       // Pendiente guardado por una versión anterior de la app: se busca la ficha por su código.
@@ -181,18 +184,73 @@ class SanidadService {
       if (f == null) throw ApiException('La ficha "${r.enfermedadNombre}" ya no existe en el catálogo.', statusCode: 400);
       catalogoId = f.catalogoId;
     }
-    await _client.post('/fitosanitario/afectaciones', {
+    final res = await _client.post('/fitosanitario/afectaciones', {
       'planta_id': r.plantaId,
       'catalogo_id': catalogoId,
+      if (r.tareaId != null) 'tarea_id': r.tareaId,
       'severidad': r.severidad,
       'fecha': _instante(r.fechaDeteccion),
       if (r.observacion.trim().isNotEmpty) 'observacion': r.observacion.trim(),
       if (_uuid.hasMatch(r.localId)) 'id_cliente': r.localId,
     });
+    return res is Map ? (res['id'] as num?)?.toInt() : null;
   }
 
   /// Los pendientes de versiones anteriores guardaban solo el día (YYYY-MM-DD): se envía a mediodía de Ecuador.
   String _instante(String f) => f.contains('T') ? f : DateTime.utc(int.parse(f.substring(0, 4)), int.parse(f.substring(5, 7)), int.parse(f.substring(8, 10)), 17).toIso8601String();
+
+  /// Afectaciones por tratar o en seguimiento de todos los lotes, con su línea de tiempo.
+  Future<List<AfectacionEnfermedad>> afectacionesActivas() async {
+    final data = await _client.get('/fitosanitario/afectaciones-abiertas') as List<dynamic>;
+    return data.map((e) => AfectacionEnfermedad.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  /// Afectaciones del lote con su línea de tiempo; sin red, las de la copia local.
+  /// Incluye las detecciones aún sin enviar.
+  Future<List<AfectacionEnfermedad>> afectacionesDelLote(int loteId) async => [
+        ...await obtenerHistorialPorLote(loteId),
+        ...await _deteccionesEnCola(loteId),
+      ];
+
+  /// Fila TRATAMIENTO de la bitácora. El gasto de stock va aparte, al ERP. [idCliente] evita duplicados al reintentar.
+  Future<void> registrarTratamiento({
+    required int afectacionId,
+    required int tareaId,
+    required int insumoId,
+    required double dosis,
+    required String dosisUnidad,
+    required String fecha,
+    required String idCliente,
+    String observacion = '',
+  }) =>
+      _client.post('/fitosanitario/afectaciones/$afectacionId/tratamientos', {
+        'tarea_id': tareaId,
+        'insumo_id': insumoId,
+        'dosis': dosis,
+        'dosis_unidad': dosisUnidad,
+        'fecha': fecha,
+        if (observacion.isNotEmpty) 'observacion': observacion,
+        'id_cliente': idCliente,
+      });
+
+  /// Fila SEGUIMIENTO de la bitácora: resultado y, si cambió, la nueva severidad.
+  Future<void> registrarSeguimiento({
+    required int afectacionId,
+    required int tareaId,
+    required ResultadoSeguimiento resultado,
+    required String fecha,
+    required String idCliente,
+    Severidad? severidad,
+    String observacion = '',
+  }) =>
+      _client.post('/fitosanitario/afectaciones/$afectacionId/seguimientos', {
+        'tarea_id': tareaId,
+        'resultado': resultado.clave,
+        if (severidad != null) 'severidad': severidad.clave,
+        'fecha': fecha,
+        if (observacion.isNotEmpty) 'observacion': observacion,
+        'id_cliente': idCliente,
+      });
 
   Future<int> contarPendientes() async {
     final u = await AuthService.instance.obtenerUsuarioActual();
@@ -208,61 +266,181 @@ class SanidadService {
     return tipo == null ? todos : todos.where((r) => r.tipo == tipo).toList();
   }
 
-  Future<void> descartarPendiente(String localId) =>
-      AlmacenamientoLocal.instance.eliminarPendiente(localId);
+  RegistroPendiente _paso({
+    required int usuarioId,
+    required OperacionCola operacion,
+    required String localId,
+    required AfectacionEnfermedad? a,
+    required TareaSanidad? tarea,
+    required String nombre,
+    required String fecha,
+    String observacion = '',
+    Map<String, dynamic>? carga,
+    String? dependeDe,
+    int? tareaId,
+  }) =>
+      RegistroPendiente(
+        localId: localId,
+        usuarioId: usuarioId,
+        loteId: a?.loteId ?? tarea?.loteId ?? 0,
+        plantaId: a?.plantaId ?? 0,
+        enfermedadId: a?.enfermedadId ?? '',
+        enfermedadNombre: nombre,
+        codigoLote: a?.codigoLote ?? '',
+        codigoPlanta: a?.codigoPlanta ?? '',
+        fechaDeteccion: fecha,
+        observacion: observacion,
+        creadoEn: DateTime.now().toIso8601String(),
+        tipo: a?.tipo ?? TipoAfectacion.enfermedad,
+        tareaId: tareaId ?? tarea?.id,
+        operacion: operacion,
+        carga: carga,
+        dependeDe: dependeDe,
+      );
 
-  /// Reenvía los pendientes del usuario. Cada uno lleva su uuid (id_cliente), así que si ya había
-  /// llegado el servidor devuelve el mismo registro y no lo duplica: reintentar es seguro.
-  /// Se detiene si vuelve a faltar la red.
-  Future<ResumenSync> sincronizarPendientes() async {
-    if (_sincronizando) return const ResumenSync();
-    _sincronizando = true;
-    try {
-      final lista = await obtenerPendientes();
-      var enviados = 0;
-      var rechazados = 0;
-      var sinConexion = false;
-      for (final r in lista) {
-        try {
-          await _enviar(r);
-          await AlmacenamientoLocal.instance.eliminarPendiente(r.localId);
-          enviados++;
-        } on ApiException catch (e) {
-          if (e.statusCode == 401) {
-            sinConexion = true; // sesión vencida: se reintenta tras iniciar sesión
-            break;
-          }
-          if (e.statusCode != null && e.statusCode! >= 500) {
-            sinConexion = true; // servidor caído: reintentar más tarde
-            break;
-          }
-          await AlmacenamientoLocal.instance.actualizarPendiente(r.conError(e.message));
-          rechazados++;
-        } catch (e) {
-          if (ApiClient.esErrorDeRed(e)) {
-            sinConexion = true;
-            break;
-          }
-          await AlmacenamientoLocal.instance.actualizarPendiente(r.conError(e.toString()));
-          rechazados++;
-        }
-      }
-      final quedan = await contarPendientes();
-      return ResumenSync(enviados: enviados, rechazados: rechazados, pendientes: quedan, sinConexion: sinConexion);
-    } finally {
-      _sincronizando = false;
+  Future<int> _usuarioId() async {
+    final u = await AuthService.instance.obtenerUsuarioActual();
+    if (u == null) throw Exception('No hay una sesión activa. Vuelve a iniciar sesión.');
+    return u.id;
+  }
+
+  /// Guarda los pasos que falten de un tratamiento. Si la afectación aún no está en el servidor,
+  /// el tratamiento espera a su detección; el gasto y finalizar van en cadena.
+  Future<void> encolarTratamiento({
+    required AfectacionEnfermedad afectacion,
+    required int tareaId,
+    required int insumoId,
+    required String nombreInsumo,
+    required double dosis,
+    required String dosisUnidad,
+    required double cantidadUsada,
+    required String fecha,
+    required String idCliente,
+    String observacion = '',
+    bool incluirTratamiento = true,
+    bool incluirGasto = true,
+  }) async {
+    final u = await _usuarioId();
+    final a = afectacion;
+    final pasos = <RegistroPendiente>[];
+    String? anterior;
+    if (incluirTratamiento) {
+      pasos.add(_paso(
+        usuarioId: u,
+        operacion: OperacionCola.tratamiento,
+        localId: idCliente,
+        a: a,
+        tarea: null,
+        tareaId: tareaId,
+        nombre: nombreInsumo,
+        fecha: fecha,
+        observacion: observacion,
+        dependeDe: a.idLocal,
+        carga: {if (a.idLocal == null) 'afectacion_id': a.registroId, 'insumo_id': insumoId, 'dosis': dosis, 'dosis_unidad': dosisUnidad},
+      ));
+      anterior = idCliente;
     }
+    if (incluirGasto) {
+      final id = nuevoUuid();
+      pasos.add(_paso(usuarioId: u, operacion: OperacionCola.gastoInsumo, localId: id, a: a, tarea: null, tareaId: tareaId, nombre: nombreInsumo, fecha: fecha, dependeDe: anterior, carga: {'insumo_id': insumoId, 'cantidad_usada': cantidadUsada}));
+      anterior = id;
+    }
+    pasos.add(_paso(usuarioId: u, operacion: OperacionCola.finalizarTarea, localId: nuevoUuid(), a: a, tarea: null, tareaId: tareaId, nombre: 'Tratamiento', fecha: fecha, dependeDe: anterior, carga: {'fecha': DateTime.now().toUtc().toIso8601String()}));
+    await AlmacenamientoLocal.instance.agregarPendientes(pasos);
+  }
+
+  /// Guarda una reinspección; si la afectación aún no está en el servidor, espera a su detección.
+  Future<void> encolarSeguimiento({
+    required AfectacionEnfermedad afectacion,
+    required int tareaId,
+    required ResultadoSeguimiento resultado,
+    required String fecha,
+    required String idCliente,
+    Severidad? severidad,
+    String observacion = '',
+  }) async {
+    final a = afectacion;
+    await AlmacenamientoLocal.instance.agregarPendiente(_paso(
+      usuarioId: await _usuarioId(),
+      operacion: OperacionCola.seguimiento,
+      localId: idCliente,
+      a: a,
+      tarea: null,
+      tareaId: tareaId,
+      nombre: a.enfermedad ?? a.tipo.titulo,
+      fecha: fecha,
+      observacion: observacion,
+      dependeDe: a.idLocal,
+      carga: {if (a.idLocal == null) 'afectacion_id': a.registroId, 'resultado': resultado.clave, if (severidad != null) 'severidad': severidad.clave},
+    ));
+  }
+
+  /// Envía una reinspección guardada en la cola.
+  Future<void> enviarSeguimiento(RegistroPendiente r) {
+    final c = r.carga!;
+    return registrarSeguimiento(
+      afectacionId: (c['afectacion_id'] as num).toInt(),
+      tareaId: r.tareaId!,
+      resultado: ResultadoSeguimiento.deClave(c['resultado'] as String?)!,
+      severidad: Severidad.deClave(c['severidad'] as String?),
+      fecha: r.fechaDeteccion,
+      observacion: r.observacion,
+      idCliente: r.localId,
+    );
+  }
+
+  /// Guarda finalizar una labor: se envía cuando llegue todo lo que esa labor tiene en la cola.
+  Future<void> encolarFinalizar(TareaSanidad tarea) async {
+    final ahora = DateTime.now().toUtc().toIso8601String();
+    await AlmacenamientoLocal.instance.agregarPendiente(_paso(
+      usuarioId: await _usuarioId(),
+      operacion: OperacionCola.finalizarTarea,
+      localId: nuevoUuid(),
+      a: null,
+      tarea: tarea,
+      nombre: tarea.tipo,
+      fecha: ahora,
+      carga: {'fecha': ahora},
+    ));
+  }
+
+  /// Labores con finalizar en la cola: para el usuario ya están hechas.
+  Future<Set<int>> laboresEnCola() async => (await obtenerPendientes()).where((r) => r.operacion == OperacionCola.finalizarTarea && r.tareaId != null).map((r) => r.tareaId!).toSet();
+
+  /// Detecciones aún sin enviar de un lote, como afectaciones sobre las que se puede trabajar.
+  Future<List<AfectacionEnfermedad>> _deteccionesEnCola(int loteId) async {
+    final lista = (await obtenerPendientes()).where((r) => r.esDeteccion && r.loteId == loteId).toList();
+    return [
+      for (var i = 0; i < lista.length; i++)
+        AfectacionEnfermedad(
+          tipo: lista[i].tipo,
+          registroId: -(i + 1),
+          idLocal: lista[i].localId,
+          tareaId: lista[i].tareaId,
+          loteId: loteId,
+          plantaId: lista[i].plantaId,
+          codigoPlanta: lista[i].codigoPlanta,
+          codigoLote: lista[i].codigoLote,
+          enfermedadId: lista[i].enfermedadId,
+          enfermedad: lista[i].enfermedadNombre,
+          fechaDeteccion: fechaEcuador(lista[i].fechaDeteccion),
+          observacion: lista[i].observacion,
+          estadoRegistro: 'REGISTRADO',
+          severidad: lista[i].severidad,
+          severidadInicial: lista[i].severidad,
+        ),
+    ];
   }
 
   /// Historial completo de una planta: enfermedades y plagas juntas, del más reciente al más antiguo
   /// (sin las anuladas). Con conexión se descargan y se guardan en SQLite; sin ella se leen de la copia local.
-  Future<List<AfectacionEnfermedad>> obtenerHistorialPorPlanta(int plantaId) =>
-      _historial(plantaId: plantaId);
+  Future<List<AfectacionEnfermedad>> obtenerHistorialPorPlanta(int plantaId, {int? loteId}) =>
+      _historial(plantaId: plantaId, loteDePlanta: loteId);
 
   Future<List<AfectacionEnfermedad>> obtenerHistorialPorLote(int loteId) =>
       _historial(loteId: loteId);
 
-  Future<List<AfectacionEnfermedad>> _historial({int? plantaId, int? loteId}) async {
+  Future<List<AfectacionEnfermedad>> _historial({int? plantaId, int? loteId, int? loteDePlanta}) async {
     assert((plantaId == null) != (loteId == null));
     final filtro = plantaId != null ? 'planta_id=$plantaId' : 'lote_id=$loteId';
     try {
@@ -275,13 +453,16 @@ class SanidadService {
       }
       return _ordenar(lista);
     } catch (e) {
-      if (!ApiClient.esErrorDeRed(e)) rethrow;
+      if (!ApiClient.esReintentable(e)) rethrow;
       final todo = <AfectacionEnfermedad>[];
       for (final t in TipoAfectacion.values) {
-        final local = await AlmacenamientoLocal.instance.leerRegistros(plantaId: plantaId, loteId: loteId, tipo: t);
+        final local = await AlmacenamientoLocal.instance.leerRegistros(plantaId: plantaId, loteId: loteId, loteDePlanta: loteDePlanta, tipo: t);
         if (local == null) rethrow;
         todo.addAll(local);
       }
+      final copia = await AlmacenamientoLocal.instance.leerCacheConFecha(AlmacenamientoLocal.claveDescarga(plantaId: plantaId, loteId: loteId)) ??
+          await AlmacenamientoLocal.instance.leerCacheConFecha(AlmacenamientoLocal.claveDescarga(loteId: loteDePlanta));
+      datosLocalesDesde.value = copia?.fecha ?? DateTime.fromMillisecondsSinceEpoch(0);
       return _ordenar(todo);
     }
   }

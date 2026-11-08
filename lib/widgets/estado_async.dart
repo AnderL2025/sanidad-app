@@ -1,3 +1,4 @@
+import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 
@@ -35,7 +36,7 @@ class EstadoAsync<T> extends StatelessWidget {
               const Icon(Icons.wifi_off, size: 40, color: Colors.grey),
               const SizedBox(height: 12),
               Text(
-                snapshot.error.toString(),
+                textoErrorConsulta(snapshot.error),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: AppColors.danger),
               ),

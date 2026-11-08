@@ -1,11 +1,10 @@
+import '../utils/planta.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dialogo_eliminar.dart';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import '../utils/fecha.dart';
 import '../models/severidad.dart';
 import '../services/cambios.dart';
-import 'package:http/http.dart' as http;
 import '../models/lote.dart';
 import '../models/planta.dart';
 import '../models/enfermedad.dart';
@@ -14,17 +13,12 @@ import '../services/sanidad_service.dart';
 import '../services/api_client.dart';
 import '../widgets/estado_async.dart';
 
-/// "Hoy" en Ecuador (UTC-5), aunque el reloj del dispositivo o emulador esté en UTC.
-DateTime _hoyEcuador() {
-  final e = DateTime.now().toUtc().subtract(const Duration(hours: 5));
-  return DateTime(e.year, e.month, e.day);
-}
-
 class RegistrarAfectacionScreen extends StatefulWidget {
   final Lote lote;
   final Planta planta;
   final TipoAfectacion tipoInicial;
-  const RegistrarAfectacionScreen({super.key, required this.lote, required this.planta, this.tipoInicial = TipoAfectacion.enfermedad});
+  final int? tareaId; // tarea de inspección del ERP; null = hallazgo fuera de una tarea
+  const RegistrarAfectacionScreen({super.key, required this.lote, required this.planta, this.tipoInicial = TipoAfectacion.enfermedad, this.tareaId});
 
   @override
   State<RegistrarAfectacionScreen> createState() => _RegistrarAfectacionScreenState();
@@ -39,7 +33,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
   late Future<List<Enfermedad>> _futureCatalogo;
   Enfermedad? _enfermedadSeleccionada;
   Severidad? _severidad;
-  DateTime _fechaDeteccion = _hoyEcuador();
+  DateTime _fechaDeteccion = hoyEcuador();
   bool _enviando = false;
   String? _errorEnvio;
 
@@ -68,7 +62,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
   }
 
   Future<void> _seleccionarFecha() async {
-    final hoy = _hoyEcuador();
+    final hoy = hoyEcuador();
     final resultado = await showDatePicker(
       context: context,
       initialDate: _fechaDeteccion.isAfter(hoy) ? hoy : _fechaDeteccion,
@@ -96,21 +90,18 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
     }
     if (!_formKey.currentState!.validate()) return;
 
+    final nombre = _enfermedadSeleccionada!.nombreComun;
+    final seguro = await confirmarAccion(
+      context,
+      titulo: '¿Guardar registro?',
+      mensaje: '$nombre · ${etiquetaPlantaCorta(widget.planta.codigoPlanta)} · ${_severidad!.etiqueta}',
+      icono: Icons.save_outlined,
+    );
+    if (!seguro || !mounted) return;
     setState(() {
       _enviando = true;
       _errorEnvio = null;
     });
-    final nombre = _enfermedadSeleccionada!.nombreComun;
-    final seguro = await confirmarAccion(
-      context,
-      titulo: '¿Seguro que deseas guardar el registro?',
-      mensaje: 'Se registrará "$nombre" (severidad ${_severidad!.etiqueta.toLowerCase()}) en la planta ${widget.planta.codigoPlanta}.',
-      icono: Icons.save_outlined,
-    );
-    if (!seguro || !mounted) {
-      if (mounted) setState(() => _enviando = false);
-      return;
-    }
 
     try {
       final resultado = await _service.registrarAfectacion(
@@ -125,63 +116,56 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
         codigoLote: widget.lote.codigoLote,
         codigoPlanta: widget.planta.codigoPlanta,
         tipo: _tipo,
+        tareaId: widget.tareaId,
       );
       avisarCambioDeDatos();
       if (!mounted) return;
       _mostrarExito(guardadoLocal: resultado == ResultadoRegistro.guardadoLocal);
-    } on ApiException catch (e) {
-      // El servidor respondió con un error: se muestra su mensaje real.
-      if (mounted) setState(() => _errorEnvio = e.message);
-    } on SocketException {
-      if (mounted) setState(() => _errorEnvio = 'No se pudo conectar con el servidor.');
-    } on http.ClientException {
-      if (mounted) setState(() => _errorEnvio = 'No se pudo conectar con el servidor.');
     } catch (e) {
-      if (mounted) setState(() => _errorEnvio = 'Ocurrió un error inesperado: $e');
+      if (mounted) setState(() => _errorEnvio = textoError(e));
     } finally {
       if (mounted) setState(() => _enviando = false);
     }
   }
 
-  void _mostrarExito({bool guardadoLocal = false}) {
-    showDialog(
+  /// Tras guardar: dentro de una labor se vuelve a ella; si no, al inicio.
+  void _volver() {
+    final nav = Navigator.of(context);
+    if (widget.tareaId != null) {
+      nav.pop();
+    } else {
+      nav.popUntil((route) => route.isFirst);
+    }
+  }
+
+  Future<void> _mostrarExito({bool guardadoLocal = false}) async {
+    if (guardadoLocal) {
+      await avisarGuardadoSinConexion(context);
+      if (mounted) _volver();
+      return;
+    }
+    await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        icon: Icon(
-          guardadoLocal ? Icons.cloud_off : Icons.check_circle,
-          color: guardadoLocal ? AppColors.tertiary : AppColors.primaryLight,
-          size: 48,
-        ),
-        title: Text(
-          guardadoLocal ? 'Guardado en el dispositivo' : 'Afectación registrada',
-          textAlign: TextAlign.center,
-        ),
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.check_circle, color: AppColors.primaryLight, size: 40),
+        title: const Text('Registro guardado', textAlign: TextAlign.center),
         content: Text(
-          guardadoLocal
-              ? 'No hay conexión con el servidor. El registro de '
-                  '${_enfermedadSeleccionada!.nombreComun} (planta ${widget.planta.codigoPlanta}, '
-                  'lote ${widget.lote.codigoLote}) quedó pendiente y se enviará automáticamente '
-                  'cuando vuelva la conexión.'
-              : '${_enfermedadSeleccionada!.nombreComun} registrada para la planta '
-                  '${widget.planta.codigoPlanta} en el lote ${widget.lote.codigoLote}.',
+          '${_enfermedadSeleccionada!.nombreComun} · ${etiquetaPlantaCorta(widget.planta.codigoPlanta)}',
           textAlign: TextAlign.center,
         ),
         actions: [
           SizedBox(
             width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                // Cierra el diálogo y vuelve hasta el Home (saca las 3 pantallas del flujo).
-                Navigator.of(context).popUntil((route) => route.isFirst);
-              },
-              child: const Text('Volver al inicio'),
+            child: FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(widget.tareaId != null ? 'Volver a la labor' : 'Volver al inicio'),
             ),
           ),
         ],
       ),
     );
+    if (mounted) _volver();
   }
 
   @override
@@ -342,8 +326,8 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Paso 3 de 3 · ${widget.lote.nombreLote} (${widget.lote.codigoLote}) · '
-              'Planta ${widget.planta.codigoPlanta}',
+              '${widget.tareaId != null ? 'Labor de inspección' : 'Paso 3 de 3'} · ${widget.lote.nombreLote} (${widget.lote.codigoLote}) · '
+              '${etiquetaPlanta(widget.planta.codigoPlanta)}',
               style: const TextStyle(fontSize: 12, color: AppColors.primary, fontWeight: FontWeight.w600),
             ),
           ),

@@ -76,7 +76,7 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
 
   Future<void> _quitarFoto() async {
     if (!await confirmarAccion(context,
-        titulo: '¿Quitar la foto?', mensaje: 'Se borrará de este teléfono.', confirmar: 'Sí, quitar', icono: Icons.hide_image_outlined, peligro: true)) {
+        titulo: '¿Quitar la foto?', mensaje: 'Se borrará de este teléfono.', confirmar: 'Quitar', icono: Icons.hide_image_outlined, peligro: true)) {
       return;
     }
     await ImagenLocal.instance.quitar(_t.tipoApi, _f.codigo);
@@ -133,6 +133,10 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
                     _etiquetas(),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 10),
+                      child: Text('Ficha: información técnica de la enfermedad o plaga.', style: TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
+                    ),
                     if (f.nombreCientifico?.isNotEmpty == true)
                       Padding(
                         padding: const EdgeInsets.only(top: 12),

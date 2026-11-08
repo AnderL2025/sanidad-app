@@ -19,7 +19,7 @@ class SeccionInfo extends StatelessWidget {
           Row(children: [
             Icon(icono, size: 19, color: color),
             const SizedBox(width: 8),
-            Text(titulo, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: color)),
+            Flexible(child: Text(titulo, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: color))),
           ]),
           const SizedBox(height: 10),
           hijo,

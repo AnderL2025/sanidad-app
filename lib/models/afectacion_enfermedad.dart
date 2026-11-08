@@ -1,11 +1,12 @@
 import '../utils/fecha.dart';
-import 'severidad.dart';
 import 'tipo_afectacion.dart';
 
 /// Un hecho de la línea de tiempo de una afectación (tratamiento o seguimiento).
 class EventoAfectacion {
   final int id;
   final String tipoEvento; // TRATAMIENTO | SEGUIMIENTO
+  final int? tareaId; // tarea del ERP en que se hizo
+  final int? insumoId;
   final String? fecha; // YYYY-MM-DD (hora de Ecuador)
   final String? severidad;
   final String? resultado;
@@ -19,6 +20,8 @@ class EventoAfectacion {
     required this.id,
     required this.tipoEvento,
     required this.fecha,
+    this.tareaId,
+    this.insumoId,
     this.severidad,
     this.resultado,
     this.insumo,
@@ -31,6 +34,8 @@ class EventoAfectacion {
   factory EventoAfectacion.fromJson(Map<String, dynamic> j) => EventoAfectacion(
         id: (j['id'] as num).toInt(),
         tipoEvento: j['tipo_evento'].toString(),
+        tareaId: (j['tarea_id'] as num?)?.toInt(),
+        insumoId: (j['insumo_id'] as num?)?.toInt(),
         fecha: fechaEcuador(j['fecha']?.toString()),
         severidad: j['severidad'] as String?,
         resultado: j['resultado'] as String?,
@@ -41,9 +46,13 @@ class EventoAfectacion {
         estado: (j['estado'] ?? 'REGISTRADO').toString(),
       );
 
+  bool get esTratamiento => tipoEvento == 'TRATAMIENTO';
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'tipo_evento': tipoEvento,
+        'tarea_id': tareaId,
+        'insumo_id': insumoId,
         'fecha': fecha,
         'severidad': severidad,
         'resultado': resultado,
@@ -81,6 +90,7 @@ class AfectacionEnfermedad {
   final String? ultimoResultado;
   final String? fechaUltimoEvento;
   final List<EventoAfectacion> eventos; // del más antiguo al más reciente
+  final String? idLocal; // id en la cola si la detección aún no llega al servidor
 
   AfectacionEnfermedad({
     this.tipo = TipoAfectacion.enfermedad,
@@ -106,9 +116,14 @@ class AfectacionEnfermedad {
     this.ultimoResultado,
     this.fechaUltimoEvento,
     this.eventos = const [],
+    this.idLocal,
   });
 
   bool get activa => estado == 'ABIERTA' || estado == 'EN_SEGUIMIENTO';
+
+  /// Último evento no anulado registrado en la tarea [tareaId] (de ese [tipo], si se indica).
+  EventoAfectacion? eventoDeTarea(int tareaId, {String? tipo}) =>
+      eventos.reversed.where((e) => e.tareaId == tareaId && e.estado != 'ANULADO' && (tipo == null || e.tipoEvento == tipo)).firstOrNull;
 
   factory AfectacionEnfermedad.fromJson(Map<String, dynamic> j) => AfectacionEnfermedad(
         tipo: TipoAfectacion.deClave(j['tipo']?.toString()),

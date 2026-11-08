@@ -1,3 +1,5 @@
+import 'estado_sanidad.dart';
+
 /// Planta del ERP (GET /agronomia/lotes/:id/plantas) con los conteos de Sanidad ya unidos.
 class Planta {
   final int id;
@@ -12,6 +14,8 @@ class Planta {
   final int totalPlagas; // plagas (no anuladas)
   final String? ultimaPlaga; // YYYY-MM-DD
   final int afectacionesActivas; // abiertas o en seguimiento
+  final int abiertas;
+  final int enSeguimiento;
 
   Planta({
     required this.id,
@@ -26,7 +30,12 @@ class Planta {
     this.totalPlagas = 0,
     this.ultimaPlaga,
     this.afectacionesActivas = 0,
+    this.abiertas = 0,
+    this.enSeguimiento = 0,
   });
+
+  /// Estado según sus afectaciones (no es [estadoPlanta], que es del ERP).
+  EstadoSanidad get estadoDeSanidad => estadoSanidad(abiertas: abiertas, enSeguimiento: enSeguimiento, total: totalRegistros + totalPlagas);
 
   /// Acepta los nombres del ERP (snake_case) y los de la versión anterior (camelCase).
   factory Planta.fromJson(Map<String, dynamic> j) => Planta(
@@ -42,5 +51,7 @@ class Planta {
         totalPlagas: (j['totalPlagas'] as num?)?.toInt() ?? 0,
         ultimaPlaga: j['ultimaPlaga'] as String?,
         afectacionesActivas: (j['afectacionesActivas'] as num?)?.toInt() ?? 0,
+        abiertas: (j['abiertas'] as num?)?.toInt() ?? 0,
+        enSeguimiento: (j['enSeguimiento'] as num?)?.toInt() ?? 0,
       );
 }

@@ -89,7 +89,7 @@ class _CatalogoResumenCardState extends State<CatalogoResumenCard> {
             const Text('Catálogo fitosanitario',
                 style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
             const SizedBox(height: 6),
-            const Text('Enfermedades, plagas y tratamientos validados para el cultivo de guanábana en El Carmen.',
+            const Text('Base de conocimientos fitosanitarios',
                 style: TextStyle(color: Colors.white70, fontSize: 12.5)),
             const SizedBox(height: 14),
             Row(children: [

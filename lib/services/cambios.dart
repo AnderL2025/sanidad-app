@@ -6,3 +6,11 @@ import 'package:flutter/foundation.dart';
 final ValueNotifier<int> cambiosDeDatos = ValueNotifier<int>(0);
 
 void avisarCambioDeDatos() => cambiosDeDatos.value++;
+
+/// Fecha de los datos guardados que se están mostrando porque no hubo respuesta del servidor.
+/// Null cuando lo que se ve viene del servidor.
+final ValueNotifier<DateTime?> datosLocalesDesde = ValueNotifier<DateTime?>(null);
+
+/// true cuando el backend de Sanidad no respondió la última vez: las lecturas van directo a lo
+/// guardado y los registros a la cola, sin esperar. Vuelve a false con la primera respuesta.
+final ValueNotifier<bool> sanidadSinConexion = ValueNotifier<bool>(false);

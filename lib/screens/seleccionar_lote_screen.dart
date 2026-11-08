@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import '../models/lote.dart';
+import '../services/api_client.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import 'historial_lote_screen.dart';
-import 'seguimiento_lote_screen.dart';
 import 'seleccionar_planta_screen.dart';
 
 /// Pantalla compartida: según [modo], al tocar un lote va al siguiente
 /// paso del registro o al historial de ese lote.
-enum ModoSeleccionLote { registrar, historial, seguimiento }
+enum ModoSeleccionLote { registrar, historial }
 
 class SeleccionarLoteScreen extends StatefulWidget {
   final ModoSeleccionLote modo;
@@ -28,9 +28,7 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
       case ModoSeleccionLote.registrar:
         return 'Registrar afectación';
       case ModoSeleccionLote.historial:
-        return 'Historial de registros';
-      case ModoSeleccionLote.seguimiento:
-        return 'Seguimiento';
+        return 'Historial';
     }
   }
 
@@ -39,9 +37,7 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
       case ModoSeleccionLote.registrar:
         return 'Paso 1 de 3 · Elige el lote donde está la planta afectada';
       case ModoSeleccionLote.historial:
-        return 'Elige un lote para ver su historial fitosanitario';
-      case ModoSeleccionLote.seguimiento:
-        return 'Elige un lote para ver qué plantas necesitan seguimiento';
+        return 'Elige un lote para ver qué pasó en sus plantas';
     }
   }
 
@@ -55,8 +51,6 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
               return SeleccionarPlantaScreen(lote: lote);
             case ModoSeleccionLote.historial:
               return HistorialLoteScreen(lote: lote);
-            case ModoSeleccionLote.seguimiento:
-              return SeguimientoLoteScreen(lote: lote);
           }
         },
       ),
@@ -64,7 +58,9 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
   }
 
   Future<void> _recargar() async {
-    setState(() => _future = _service.obtenerLotes());
+    setState(() {
+      _future = _service.obtenerLotes();
+    });
     try {
       await _future;
     } catch (_) {}
@@ -78,7 +74,7 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
         future: _future,
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (snap.hasError) return _Error(mensaje: snap.error.toString(), onReintentar: _recargar);
+          if (snap.hasError) return _Error(mensaje: textoErrorConsulta(snap.error), onReintentar: _recargar);
           final lotes = snap.data!;
           if (lotes.isEmpty) {
             return const _Mensaje(icono: Icons.grass, texto: 'No hay lotes registrados en el sistema.');

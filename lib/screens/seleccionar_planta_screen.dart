@@ -1,9 +1,12 @@
+import '../widgets/estado_planta_chip.dart';
+import '../utils/planta.dart';
 import 'package:flutter/material.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
 import '../services/cambios.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/error_reintentar.dart';
 import '../utils/fecha.dart';
 import 'planta_detalle_screen.dart';
 import 'registrar_afectacion_screen.dart';
@@ -39,7 +42,9 @@ class _SeleccionarPlantaScreenState extends State<SeleccionarPlantaScreen> {
   }
 
   Future<void> _recargar() async {
-    setState(() => _future = _service.obtenerPlantasPorLote(widget.lote.id));
+    setState(() {
+      _future = _service.obtenerPlantasPorLote(widget.lote.id);
+    });
     try {
       await _future;
     } catch (_) {}
@@ -59,7 +64,7 @@ class _SeleccionarPlantaScreenState extends State<SeleccionarPlantaScreen> {
               const Icon(Icons.info_outline, size: 16, color: AppColors.primary),
               const SizedBox(width: 8),
               Expanded(
-                child: Text('Paso 2 de 3 · Elige la planta afectada de ${widget.lote.codigoLote}',
+                child: Text('Paso 2 de 3 · Elige la planta afectada',
                     style: const TextStyle(fontSize: 12.5, color: AppColors.primary, fontWeight: FontWeight.w600)),
               ),
             ]),
@@ -70,18 +75,7 @@ class _SeleccionarPlantaScreenState extends State<SeleccionarPlantaScreen> {
               builder: (context, snap) {
                 if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
                 if (snap.hasError) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        const Icon(Icons.wifi_off, size: 44, color: AppColors.textMuted),
-                        const SizedBox(height: 12),
-                        Text(snap.error.toString(), textAlign: TextAlign.center, style: const TextStyle(color: AppColors.danger)),
-                        const SizedBox(height: 16),
-                        OutlinedButton.icon(onPressed: _recargar, icon: const Icon(Icons.refresh), label: const Text('Reintentar')),
-                      ]),
-                    ),
-                  );
+                  return ErrorReintentar(error: snap.error, onReintentar: _recargar);
                 }
                 final plantas = snap.data!;
                 if (plantas.isEmpty) {
@@ -107,7 +101,7 @@ class _SeleccionarPlantaScreenState extends State<SeleccionarPlantaScreen> {
                     padding: const EdgeInsets.fromLTRB(18, 12, 16, 0),
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: Text('${visibles.length} ${visibles.length == 1 ? 'planta' : 'plantas'}',
+                      child: Text('${visibles.length} ${visibles.length == 1 ? 'planta' : 'plantas'} · $ayudaFilaColumna',
                           style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
                     ),
                   ),
@@ -158,22 +152,9 @@ class _TarjetaPlanta extends StatelessWidget {
   final VoidCallback onHistorial;
   const _TarjetaPlanta({required this.planta, required this.onTap, required this.onHistorial});
 
-  static (Color, Color, String) _estilo(String estado) {
-    switch (estado) {
-      case 'ENFERMA':
-        return (AppColors.danger, AppColors.dangerSoft, 'Enferma');
-      case 'EN_PRODUCCION':
-        return (AppColors.secondaryDark, AppColors.primarySoft, 'En producción');
-      case 'INACTIVA':
-        return (AppColors.textMuted, AppColors.surfaceTonal, 'Inactiva');
-      default:
-        return (AppColors.primaryLight, AppColors.primarySoft, 'Activa');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final (fg, bg, etiqueta) = _estilo(planta.estadoPlanta);
+    final estado = planta.estadoDeSanidad;
     final totalAfectaciones = planta.totalRegistros + planta.totalPlagas;
     final tieneRegistros = totalAfectaciones > 0;
     final ultimo = [planta.ultimoRegistro, planta.ultimaPlaga].whereType<String>().fold<String?>(null, (a, b) => a == null || b.compareTo(a) > 0 ? b : a);
@@ -193,25 +174,20 @@ class _TarjetaPlanta extends StatelessWidget {
                 Container(
                   width: 46,
                   height: 46,
-                  decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
-                  child: Icon(Icons.local_florist, color: fg),
+                  decoration: BoxDecoration(color: estado.fondo, borderRadius: BorderRadius.circular(12)),
+                  child: Icon(Icons.local_florist, color: estado.color),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(planta.codigoPlanta, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.primary)),
-                      if (planta.fechaSiembra != null)
-                        Text('Sembrada el ${fechaCorta(planta.fechaSiembra)}', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                      Text(etiquetaPlantaCorta(planta.codigoPlanta), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.primary)),
+                      Text(planta.codigoPlanta, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
                     ],
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
-                  child: Text(etiqueta, style: TextStyle(fontSize: 11, color: fg, fontWeight: FontWeight.w700)),
-                ),
+                EstadoPlantaChip(estado),
               ]),
               const SizedBox(height: 10),
               Row(children: [

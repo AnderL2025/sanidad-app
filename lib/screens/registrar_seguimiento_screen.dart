@@ -1,0 +1,173 @@
+import '../utils/planta.dart';
+import 'package:flutter/material.dart';
+import '../models/afectacion_enfermedad.dart';
+import '../models/severidad.dart';
+import '../models/tarea.dart';
+import '../services/api_client.dart';
+import '../services/cambios.dart';
+import '../services/sanidad_service.dart';
+import '../theme/app_theme.dart';
+import '../utils/fecha.dart';
+import '../widgets/campo_fecha.dart';
+import '../widgets/dialogo_eliminar.dart';
+
+/// Reinspección de una afectación: un SEGUIMIENTO con su resultado y, si cambió, la nueva severidad.
+/// CONTROLADA y DESCARTADA la cierran; DESCARTADA es una falsa alarma y no necesita tratamiento previo.
+class RegistrarSeguimientoScreen extends StatefulWidget {
+  final AfectacionEnfermedad afectacion;
+  final TareaSanidad tarea;
+  const RegistrarSeguimientoScreen({super.key, required this.afectacion, required this.tarea});
+
+  @override
+  State<RegistrarSeguimientoScreen> createState() => _RegistrarSeguimientoScreenState();
+}
+
+class _RegistrarSeguimientoScreenState extends State<RegistrarSeguimientoScreen> {
+  final _service = SanidadService();
+  final _idCliente = SanidadService.nuevoUuid(); // reintentar este mismo envío no lo duplica
+  final _observacionCtrl = TextEditingController();
+
+  ResultadoSeguimiento? _resultado;
+  Severidad? _severidad;
+  DateTime _fecha = hoyEcuador();
+  bool _enviando = false;
+  String? _error;
+
+  AfectacionEnfermedad get _a => widget.afectacion;
+
+  @override
+  void dispose() {
+    _observacionCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    if (_enviando) return;
+    final r = _resultado;
+    if (r == null) {
+      setState(() => _error = 'Indica el resultado de la reinspección.');
+      return;
+    }
+    if (r.cierra) {
+      final seguro = await confirmarAccion(
+        context,
+        titulo: '¿Cerrar afectación?',
+        mensaje: '${_a.enfermedad ?? _a.tipo.titulo} · ${etiquetaPlantaCorta(_a.codigoPlanta)} · ${r.etiqueta}',
+        confirmar: 'Cerrar',
+        icono: Icons.task_alt,
+      );
+      if (!seguro || !mounted) return;
+    }
+    setState(() {
+      _enviando = true;
+      _error = null;
+    });
+    final fecha = instanteParaServidor(_fecha);
+    final observacion = _observacionCtrl.text.trim();
+    Future<void> guardarEnCola() async {
+      await _service.encolarSeguimiento(afectacion: _a, tareaId: widget.tarea.id, resultado: r, severidad: _severidad, fecha: fecha, observacion: observacion, idCliente: _idCliente);
+      avisarCambioDeDatos();
+      if (!mounted) return;
+      await avisarGuardadoSinConexion(context);
+      if (mounted) Navigator.pop(context, true);
+    }
+
+    try {
+      if (_a.idLocal != null || sanidadSinConexion.value) {
+        await guardarEnCola(); // la detección aún no llegó o ya se sabe que no hay conexión
+        return;
+      }
+      await _service.registrarSeguimiento(afectacionId: _a.registroId, tareaId: widget.tarea.id, resultado: r, severidad: _severidad, fecha: fecha, observacion: observacion, idCliente: _idCliente);
+      avisarCambioDeDatos();
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (ApiClient.esReintentable(e)) {
+        await guardarEnCola();
+      } else if (mounted) {
+        setState(() => _error = textoError(e));
+      }
+    } finally {
+      if (mounted) setState(() => _enviando = false);
+    }
+  }
+
+  Widget _titulo(String t) => Padding(
+        padding: const EdgeInsets.only(top: 18, bottom: 6),
+        child: Text(t, style: Theme.of(context).textTheme.labelLarge),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final actual = Severidad.deClave(_a.severidad);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Reinspección')),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(12)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(_a.enfermedad ?? _a.tipo.titulo, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primary)),
+              Text(
+                '${etiquetaPlanta(_a.codigoPlanta)} · Detectada el ${fechaCorta(_a.fechaDeteccion)}'
+                '${actual == null ? '' : ' · Severidad ${actual.etiqueta.toLowerCase()}'}',
+                style: const TextStyle(fontSize: 12.5, color: AppColors.primary),
+              ),
+            ]),
+          ),
+          _titulo('Resultado *'),
+          Wrap(spacing: 8, runSpacing: 4, children: [
+            for (final r in ResultadoSeguimiento.values)
+              ChoiceChip(
+                label: Text(r.etiqueta),
+                selected: _resultado == r,
+                onSelected: _enviando
+                    ? null
+                    : (s) => setState(() {
+                          _resultado = s ? r : null;
+                          _error = null;
+                        }),
+              ),
+          ]),
+          _titulo('Nueva severidad (solo si cambió)'),
+          SegmentedButton<Severidad>(
+            showSelectedIcon: false,
+            emptySelectionAllowed: true,
+            segments: [for (final v in Severidad.values) ButtonSegment(value: v, label: Text(v.etiqueta))],
+            selected: _severidad == null ? <Severidad>{} : {_severidad!},
+            onSelectionChanged: _enviando ? null : (v) => setState(() => _severidad = v.isEmpty ? null : v.first),
+          ),
+          _titulo('Fecha de la reinspección *'),
+          CampoFecha(
+            valor: _fecha,
+            desde: parseFecha(_a.fechaUltimoEvento ?? _a.fechaDeteccion),
+            habilitado: !_enviando,
+            onCambio: (f) => setState(() => _fecha = f),
+          ),
+          _titulo('Observación'),
+          TextFormField(
+            controller: _observacionCtrl,
+            enabled: !_enviando,
+            maxLines: 3,
+            maxLength: 1000,
+            decoration: const InputDecoration(hintText: 'Qué se observó en esta visita...', alignLabelWithHint: true),
+          ),
+          if (_error != null)
+            Container(
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: AppColors.dangerSoft, borderRadius: BorderRadius.circular(10)),
+              child: Semantics(liveRegion: true, child: Text(_error!, style: const TextStyle(color: AppColors.danger))),
+            ),
+          const SizedBox(height: 20),
+          ElevatedButton.icon(
+            onPressed: _enviando ? null : _guardar,
+            icon: const Icon(Icons.save_outlined),
+            label: Text(_enviando ? 'Guardando...' : 'Guardar reinspección'),
+          ),
+        ]),
+      ),
+    );
+  }
+}

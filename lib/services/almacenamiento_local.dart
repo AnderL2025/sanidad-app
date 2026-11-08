@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/afectacion_enfermedad.dart';
@@ -15,19 +16,31 @@ class AlmacenamientoLocal {
   AlmacenamientoLocal._();
   static final AlmacenamientoLocal instance = AlmacenamientoLocal._();
 
+  static const int versionBase = 6;
+
   static const _kPendientesViejo = 'pendientes_afectaciones_v1'; // almacenamiento anterior
   static const _kPrefijoCacheViejo = 'cache_get_v1:';
 
   Database? _db;
   Future<Database>? _abriendo;
+  String? _rutaPruebas;
+
+  /// Cierra la base y usa otra: las pruebas trabajan sobre un archivo temporal.
+  @visibleForTesting
+  Future<void> reiniciarParaPruebas(String ruta) async {
+    await _db?.close();
+    _db = null;
+    _abriendo = null;
+    _rutaPruebas = ruta;
+  }
 
   Future<Database> get _base => _db != null ? Future.value(_db!) : (_abriendo ??= _abrir());
 
   Future<Database> _abrir() async {
-    final ruta = '${await getDatabasesPath()}/sanidad_local.db';
+    final ruta = _rutaPruebas ?? '${await getDatabasesPath()}/sanidad_local.db';
     final db = await openDatabase(
       ruta,
-      version: 3,
+      version: versionBase,
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE registros_pendientes (
@@ -45,7 +58,13 @@ class AlmacenamientoLocal {
             error TEXT,
             tipo TEXT NOT NULL DEFAULT 'ENFERMEDAD',
             severidad TEXT NOT NULL DEFAULT 'MODERADA',
-            catalogo_id INTEGER NOT NULL DEFAULT 0
+            catalogo_id INTEGER NOT NULL DEFAULT 0,
+            tarea_id INTEGER,
+            operacion TEXT NOT NULL DEFAULT 'DETECCION',
+            carga TEXT,
+            estado TEXT NOT NULL DEFAULT 'pendiente',
+            intentos INTEGER NOT NULL DEFAULT 0,
+            depende_de TEXT
           )''');
         await db.execute('''
           CREATE TABLE registros_enfermedad (
@@ -58,7 +77,7 @@ class AlmacenamientoLocal {
           )''');
         await db.execute('CREATE INDEX ix_reg_planta ON registros_enfermedad (planta_id)');
         await db.execute('CREATE INDEX ix_reg_lote ON registros_enfermedad (lote_id)');
-        await db.execute('CREATE TABLE cache_get (ruta TEXT PRIMARY KEY, cuerpo TEXT NOT NULL)');
+        await db.execute('CREATE TABLE cache_get (ruta TEXT PRIMARY KEY, cuerpo TEXT NOT NULL, guardado_en TEXT)');
       },
       // v1 → v2: se agrega el tipo (enfermedad/plaga). Lo ya guardado queda como ENFERMEDAD.
       onUpgrade: (db, anterior, _) async {
@@ -76,6 +95,23 @@ class AlmacenamientoLocal {
           await db.execute('DROP INDEX IF EXISTS ux_pendiente_evento');
           await db.delete('registros_enfermedad');
           await db.delete('cache_get');
+        }
+        // v3 → v4: una detección puede hacerse dentro de una tarea de inspección del ERP.
+        if (anterior < 4) {
+          await db.execute('ALTER TABLE registros_pendientes ADD COLUMN tarea_id INTEGER');
+        }
+        // v4 → v5: se anota cuándo se guardó cada respuesta, para mostrar "Datos del...".
+        if (anterior < 5) {
+          await db.execute('ALTER TABLE cache_get ADD COLUMN guardado_en TEXT');
+        }
+        // v5 → v6: la cola admite todos los eventos. Lo ya guardado son detecciones pendientes.
+        if (anterior < 6) {
+          await db.execute("ALTER TABLE registros_pendientes ADD COLUMN operacion TEXT NOT NULL DEFAULT 'DETECCION'");
+          await db.execute('ALTER TABLE registros_pendientes ADD COLUMN carga TEXT');
+          await db.execute("ALTER TABLE registros_pendientes ADD COLUMN estado TEXT NOT NULL DEFAULT 'pendiente'");
+          await db.execute('ALTER TABLE registros_pendientes ADD COLUMN intentos INTEGER NOT NULL DEFAULT 0');
+          await db.execute('ALTER TABLE registros_pendientes ADD COLUMN depende_de TEXT');
+          await db.execute("UPDATE registros_pendientes SET estado = 'error' WHERE error IS NOT NULL");
         }
       },
     );
@@ -121,6 +157,12 @@ class AlmacenamientoLocal {
         'tipo': r.tipo.clave,
         'severidad': r.severidad,
         'catalogo_id': r.catalogoId,
+        'tarea_id': r.tareaId,
+        'operacion': r.operacion.clave,
+        'carga': r.carga == null ? null : jsonEncode(r.carga),
+        'estado': r.estado,
+        'intentos': r.intentos,
+        'depende_de': r.dependeDe,
       };
 
   RegistroPendiente _dePila(Map<String, Object?> f) => RegistroPendiente(
@@ -139,6 +181,12 @@ class AlmacenamientoLocal {
         tipo: TipoAfectacion.deClave(f['tipo'] as String?),
         severidad: (f['severidad'] as String?) ?? 'MODERADA',
         catalogoId: (f['catalogo_id'] as int?) ?? 0,
+        tareaId: f['tarea_id'] as int?,
+        operacion: OperacionCola.deClave(f['operacion'] as String?),
+        carga: f['carga'] == null ? null : jsonDecode(f['carga'] as String) as Map<String, dynamic>,
+        estado: (f['estado'] as String?) ?? EstadoCola.pendiente,
+        intentos: (f['intentos'] as int?) ?? 0,
+        dependeDe: f['depende_de'] as String?,
       );
 
   Future<int> _insertar(DatabaseExecutor db, RegistroPendiente r) =>
@@ -147,7 +195,7 @@ class AlmacenamientoLocal {
   /// Pendientes del usuario indicado, del más antiguo al más reciente.
   Future<List<RegistroPendiente>> pendientesDe(int usuarioId) async {
     final db = await _base;
-    final filas = await db.query('registros_pendientes', where: 'usuario_id = ?', whereArgs: [usuarioId], orderBy: 'creado_en ASC');
+    final filas = await db.query('registros_pendientes', where: 'usuario_id = ?', whereArgs: [usuarioId], orderBy: 'creado_en ASC, rowid ASC');
     return filas.map(_dePila).toList();
   }
 
@@ -159,14 +207,76 @@ class AlmacenamientoLocal {
   /// Guarda el pendiente. Devuelve false si ya existía (mismo uuid).
   Future<bool> agregarPendiente(RegistroPendiente r) async => await _insertar(await _base, r) > 0;
 
-  Future<void> actualizarPendiente(RegistroPendiente r) async {
+  Future<RegistroPendiente?> pendiente(String localId) async {
     final db = await _base;
-    await db.update('registros_pendientes', {'error': r.error}, where: 'local_id = ?', whereArgs: [r.localId]);
+    final f = await db.query('registros_pendientes', where: 'local_id = ?', whereArgs: [localId]);
+    return f.isEmpty ? null : _dePila(f.first);
   }
 
-  Future<void> eliminarPendiente(String localId) async {
+  /// Guarda varios pasos de una vez: o quedan todos o ninguno.
+  Future<void> agregarPendientes(List<RegistroPendiente> lista) async {
     final db = await _base;
-    await db.delete('registros_pendientes', where: 'local_id = ?', whereArgs: [localId]);
+    await db.transaction((tx) async {
+      for (final r in lista) {
+        await _insertar(tx, r);
+      }
+    });
+  }
+
+  Future<void> marcarEstado(String localId, String estado, {String? error, bool sumarIntento = false}) async {
+    final db = await _base;
+    await db.rawUpdate(
+      'UPDATE registros_pendientes SET estado = ?, error = ?, intentos = intentos + ? WHERE local_id = ?',
+      [estado, error, sumarIntento ? 1 : 0, localId],
+    );
+  }
+
+  /// Lo que quedó "enviando" por un corte vuelve a la cola: reenviarlo no duplica.
+  Future<void> reiniciarEnviando(int usuarioId) async {
+    final db = await _base;
+    await db.update('registros_pendientes', {'estado': EstadoCola.pendiente}, where: 'usuario_id = ? AND estado = ?', whereArgs: [usuarioId, EstadoCola.enviando]);
+  }
+
+  /// Quita lo ya enviado y libera a quienes esperaban. Si era una detección, sus eventos reciben
+  /// el id real de la afectación.
+  Future<void> completar(String localId, {int? afectacionId}) async {
+    final db = await _base;
+    await db.transaction((tx) async {
+      final hijos = await tx.query('registros_pendientes', where: 'depende_de = ?', whereArgs: [localId]);
+      for (final h in hijos.map(_dePila)) {
+        await tx.update(
+          'registros_pendientes',
+          {
+            'depende_de': null,
+            if (afectacionId != null && h.carga != null) 'carga': jsonEncode({...h.carga!, 'afectacion_id': afectacionId}),
+          },
+          where: 'local_id = ?',
+          whereArgs: [h.localId],
+        );
+      }
+      await tx.delete('registros_pendientes', where: 'local_id = ?', whereArgs: [localId]);
+    });
+  }
+
+  /// Todos los eventos que dependen, directa o indirectamente, de [localId].
+  Future<List<RegistroPendiente>> dependientesDe(String localId) async {
+    final db = await _base;
+    final todos = <RegistroPendiente>[];
+    final porVisitar = [localId];
+    while (porVisitar.isNotEmpty) {
+      final hijos = await db.query('registros_pendientes', where: 'depende_de = ?', whereArgs: [porVisitar.removeLast()]);
+      for (final h in hijos.map(_dePila)) {
+        todos.add(h);
+        porVisitar.add(h.localId);
+      }
+    }
+    return todos;
+  }
+
+  Future<void> eliminarConDependientes(String localId) async {
+    final ids = [localId, ...(await dependientesDe(localId)).map((d) => d.localId)];
+    final db = await _base;
+    await db.delete('registros_pendientes', where: 'local_id IN (${ids.map((_) => '?').join(',')})', whereArgs: ids);
   }
 
   // ---------- Copia local de los registros del servidor ----------
@@ -199,15 +309,17 @@ class AlmacenamientoLocal {
   }
 
   /// Registros guardados de una planta o de un lote, del más reciente al más antiguo.
-  /// Null si nunca se descargaron (distinto de "sin registros").
-  Future<List<AfectacionEnfermedad>?> leerRegistros({int? plantaId, int? loteId, TipoAfectacion tipo = TipoAfectacion.enfermedad}) async {
+  /// Null si nunca se descargaron (distinto de "sin registros"). Descargar un lote cubre sus plantas:
+  /// [loteDePlanta] permite reconocerlo.
+  Future<List<AfectacionEnfermedad>?> leerRegistros({int? plantaId, int? loteId, int? loteDePlanta, TipoAfectacion tipo = TipoAfectacion.enfermedad}) async {
     final db = await _base;
     final filas = await db.query('registros_enfermedad',
         where: '${plantaId != null ? 'planta_id' : 'lote_id'} = ? AND tipo = ?',
         whereArgs: [plantaId ?? loteId, tipo.clave],
         orderBy: 'fecha_deteccion DESC, registro_id DESC');
     if (filas.isEmpty) {
-      final marca = await db.query('cache_get', where: 'ruta = ?', whereArgs: [_claveDescarga(tipo, plantaId, loteId)]);
+      final claves = [_claveDescarga(tipo, plantaId, loteId), if (loteDePlanta != null) _claveDescarga(tipo, null, loteDePlanta)];
+      final marca = await db.query('cache_get', where: 'ruta IN (${claves.map((_) => '?').join(',')})', whereArgs: claves);
       return marca.isEmpty ? null : [];
     }
     return filas.map((f) => AfectacionEnfermedad.fromJson(jsonDecode(f['datos'] as String) as Map<String, dynamic>)).toList();
@@ -216,6 +328,9 @@ class AlmacenamientoLocal {
   /// Anota que el alcance ya se descargó una vez (aunque estuviera vacío).
   Future<void> marcarDescargado({int? plantaId, int? loteId, TipoAfectacion tipo = TipoAfectacion.enfermedad}) =>
       guardarCache(_claveDescarga(tipo, plantaId, loteId), '1');
+
+  /// Marca de descarga de un alcance: sirve para saber de cuándo es la copia local.
+  static String claveDescarga({int? plantaId, int? loteId}) => plantaId != null ? 'registros:planta:$plantaId' : 'registros:lote:$loteId';
 
   // Para enfermedades se conserva la clave de siempre; las plagas llevan su propio prefijo.
   String _claveDescarga(TipoAfectacion tipo, int? plantaId, int? loteId) {
@@ -227,13 +342,21 @@ class AlmacenamientoLocal {
 
   Future<void> guardarCache(String path, String cuerpoJson) async {
     final db = await _base;
-    await db.insert('cache_get', {'ruta': path, 'cuerpo': cuerpoJson}, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert('cache_get', {'ruta': path, 'cuerpo': cuerpoJson, 'guardado_en': DateTime.now().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<String?> leerCache(String path) async {
     final db = await _base;
     final f = await db.query('cache_get', where: 'ruta = ?', whereArgs: [path]);
     return f.isEmpty ? null : f.first['cuerpo'] as String;
+  }
+
+  /// Respuesta guardada y cuándo se guardó (null en lo guardado antes de la versión 5).
+  Future<({String cuerpo, DateTime? fecha})?> leerCacheConFecha(String path) async {
+    final db = await _base;
+    final f = await db.query('cache_get', where: 'ruta = ?', whereArgs: [path]);
+    if (f.isEmpty) return null;
+    return (cuerpo: f.first['cuerpo'] as String, fecha: DateTime.tryParse((f.first['guardado_en'] as String?) ?? ''));
   }
 
   /// Al cerrar sesión se borra lo consultado (incluida la copia de registros), pero NO los

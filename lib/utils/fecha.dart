@@ -15,6 +15,13 @@ DateTime? parseFecha(String? iso) {
   return DateTime(y, m, d);
 }
 
+/// Número con coma decimal y sin ceros sobrantes: 2.5 → "2,5", 3.0 → "3".
+String formatoNumero(double n) {
+  var t = n.toStringAsFixed(3);
+  t = t.replaceFirst(RegExp(r'\.?0+$'), '');
+  return t.replaceAll('.', ',');
+}
+
 /// "17 oct 2026"
 String fechaCorta(String? iso) {
   final f = parseFecha(iso);
@@ -58,6 +65,9 @@ String haceCuanto(String? iso) {
 /// "17 oct 2026" a partir de un DateTime.
 String fechaCortaDt(DateTime f) => '${f.day} ${_mesesCortos[f.month - 1]} ${f.year}';
 
+/// "7 nov 2026, 18:30".
+String fechaHoraCorta(DateTime f) => '${fechaCortaDt(f)}, ${f.hour.toString().padLeft(2, '0')}:${f.minute.toString().padLeft(2, '0')}';
+
 /// Edad aproximada desde una fecha: "1 año 9 meses", "5 meses", "12 días".
 String edadDesde(String? iso) {
   final f = parseFecha(iso);
@@ -85,6 +95,12 @@ int diasDesde(String? iso) {
   final hoy = DateTime.now();
   final d = DateTime(hoy.year, hoy.month, hoy.day).difference(f).inDays;
   return d < 0 ? 0 : d;
+}
+
+/// "Hoy" en Ecuador (UTC-5), aunque el reloj del dispositivo o emulador esté en UTC.
+DateTime hoyEcuador() {
+  final e = DateTime.now().toUtc().subtract(const Duration(hours: 5));
+  return DateTime(e.year, e.month, e.day);
 }
 
 /// Fecha (YYYY-MM-DD) de un instante ISO-8601 según la hora de Ecuador (UTC-5, sin horario de verano).
