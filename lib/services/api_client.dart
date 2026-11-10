@@ -174,8 +174,9 @@ class ApiClient {
     return jsonDecode(g.cuerpo);
   }
 
-  Future<dynamic> post(String path, Map<String, dynamic> body) async {
-    final res = await _enviar('POST', path, (h) => _http.post(Uri.parse('$baseUrl$path'), headers: h, body: jsonEncode(body)), conContentType: true);
+  /// [espera] permite esperar más en envíos lentos (p. ej. el asistente); por defecto [esperaEnvio].
+  Future<dynamic> post(String path, Map<String, dynamic> body, {Duration espera = esperaEnvio}) async {
+    final res = await _enviar('POST', path, (h) => _http.post(Uri.parse('$baseUrl$path'), headers: h, body: jsonEncode(body)), conContentType: true, espera: espera);
     return _handle(res);
   }
 

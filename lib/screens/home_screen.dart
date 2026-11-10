@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'chatbot_screen.dart';
 import 'mis_tareas_screen.dart';
 import 'seleccionar_lote_screen.dart';
 import '../widgets/catalogo_resumen_card.dart';
@@ -274,10 +275,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       case 1:
         Navigator.push(context, MaterialPageRoute(builder: (_) => const PendientesScreen()));
         break;
-      case 2: // Asistente (chatbot): pendiente de construir
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('El asistente fitosanitario estará disponible próximamente.')),
-        );
+      case 2: // Asistente fitosanitario (chatbot del backend de Sanidad)
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatbotScreen()));
         break;
       case 3:
         _abrirPerfil();

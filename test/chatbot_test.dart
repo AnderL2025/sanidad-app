@@ -1,0 +1,198 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:sanidad_uleam/models/lote.dart';
+import 'package:sanidad_uleam/models/mensaje_chat.dart';
+import 'package:sanidad_uleam/screens/chatbot_screen.dart';
+import 'package:sanidad_uleam/services/api_client.dart';
+import 'package:sanidad_uleam/services/cambios.dart';
+import 'package:sanidad_uleam/services/chatbot_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+http.Response _json(dynamic d, [int c = 200]) =>
+    http.Response.bytes(utf8.encode(jsonEncode(d)), c, headers: {'content-type': 'application/json; charset=utf-8'});
+
+Map<String, dynamic> respuesta(
+  String texto, {
+  List<String> sugerencias = const [],
+  List<String> advertencias = const [],
+  bool menu = false,
+  List<Map<String, String>>? fuentes,
+}) => {
+  'respuesta': texto,
+  'intencion': 'consulta_tecnica',
+  'fuentes':
+      fuentes ??
+      [
+        {'tipo': 'conocimiento', 'titulo': 'Base de conocimientos › Enfermedades › Antracnosis › Síntomas', 'archivo': '02_ENFERMEDADES.md'},
+      ],
+  'sugerencias': sugerencias,
+  'advertencias': advertencias,
+  'datos_usados': {'menu': menu},
+};
+
+/// Servidor falso: guarda cada petición y responde según [responder].
+class ServidorChat {
+  final peticiones = <Map<String, dynamic>>[];
+  Completer<void>? retener; // para ver el indicador de escritura
+  bool sinRed = false;
+  http.Response Function(Map<String, dynamic> cuerpo) responder = (c) => _json(respuesta('Respuesta a: ${c['mensaje']}'));
+
+  late final cliente = MockClient((r) async {
+    if (sinRed) throw http.ClientException('sin conexión');
+    final cuerpo = jsonDecode(r.body) as Map<String, dynamic>;
+    expect(r.url.path, '/api/v1/chatbot/preguntas');
+    expect(r.headers['Authorization'], 'Bearer tok');
+    peticiones.add(cuerpo);
+    if (retener != null) await retener!.future;
+    return responder(cuerpo);
+  });
+}
+
+Future<ServidorChat> abrir(WidgetTester t, {List<Lote> lotes = const []}) async {
+  final s = ServidorChat();
+  await t.pumpWidget(
+    MaterialApp(
+      home: ChatbotScreen(
+        servicio: ChatbotService(api: ApiClient(cliente: s.cliente)),
+        cargarLotes: () async => lotes,
+      ),
+    ),
+  );
+  await t.pumpAndSettle();
+  return s;
+}
+
+Future<void> escribir(WidgetTester t, String texto) async {
+  await t.enterText(find.byKey(const Key('entrada_chat')), texto);
+  await t.tap(find.byKey(const Key('enviar_chat')));
+}
+
+void main() {
+  setUp(() {
+    sanidadSinConexion.value = false;
+    FlutterSecureStorage.setMockInitialValues({'access_token': 'tok'});
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('envía la pregunta, muestra el indicador de escritura y luego la respuesta', (t) async {
+    final s = await abrir(t);
+    s.retener = Completer();
+    await escribir(t, '¿Qué es la antracnosis?');
+    await t.pump();
+    expect(find.text('¿Qué es la antracnosis?'), findsOneWidget);
+    expect(find.byKey(const Key('escribiendo')), findsOneWidget);
+    s.retener!.complete();
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('escribiendo')), findsNothing);
+    expect(find.text('Respuesta a: ¿Qué es la antracnosis?'), findsOneWidget);
+    expect(s.peticiones.single, {'mensaje': '¿Qué es la antracnosis?'});
+  });
+
+  testWidgets('las fuentes son plegables', (t) async {
+    await abrir(t);
+    await escribir(t, 'síntomas de antracnosis');
+    await t.pumpAndSettle();
+    expect(find.text('Fuentes (1)'), findsOneWidget);
+    expect(find.textContaining('Antracnosis › Síntomas'), findsNothing);
+    await t.tap(find.text('Fuentes (1)'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Antracnosis › Síntomas'), findsOneWidget);
+  });
+
+  testWidgets('las sugerencias se tocan y se envían con el historial', (t) async {
+    final s = await abrir(t);
+    s.responder = (c) => _json(respuesta('Primera', sugerencias: ['Prevención de Antracnosis']));
+    await escribir(t, 'antracnosis');
+    await t.pumpAndSettle();
+    s.responder = (c) => _json(respuesta('Segunda'));
+    await t.tap(find.text('Prevención de Antracnosis'));
+    await t.pumpAndSettle();
+    expect(s.peticiones.last['mensaje'], 'Prevención de Antracnosis');
+    expect(s.peticiones.last['historial'], [
+      {'rol': 'usuario', 'texto': 'antracnosis'},
+      {
+        'rol': 'asistente',
+        'texto': 'Primera',
+        'sugerencias': ['Prevención de Antracnosis'],
+      },
+    ]);
+    expect(find.text('Segunda'), findsOneWidget);
+  });
+
+  testWidgets('menú numerado: muestra los números y acepta que el usuario escriba «2»', (t) async {
+    final s = await abrir(t);
+    final ops = ['Síntomas de Alternariosis', 'Tratamiento de Alternariosis', 'Prevención de Alternariosis'];
+    s.responder = (c) => _json(respuesta('¿Qué necesita saber?\n\n1. ${ops[0]}\n2. ${ops[1]}\n3. ${ops[2]}', sugerencias: ops, menu: true));
+    await escribir(t, 'alternaria');
+    await t.pumpAndSettle();
+    expect(find.text('2. Tratamiento de Alternariosis'), findsOneWidget);
+    await escribir(t, '2');
+    await t.pumpAndSettle();
+    expect(s.peticiones.last['mensaje'], '2');
+    expect((s.peticiones.last['historial'] as List).last['sugerencias'], ops);
+  });
+
+  testWidgets('el selector de lote es opcional y se envía como lote_id', (t) async {
+    final s = await abrir(
+      t,
+      lotes: [Lote(id: 4, codigoLote: 'T001-L4', nombreLote: 'Lote 4', ubicacion: null, estado: 'ACTIVO')],
+    );
+    expect(find.text('Todos los lotes'), findsOneWidget);
+    await t.tap(find.byKey(const Key('selector_lote')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Lote 4 (T001-L4)').last);
+    await t.pumpAndSettle();
+    await escribir(t, 'estado del lote');
+    await t.pumpAndSettle();
+    expect(s.peticiones.last['lote_id'], 4);
+  });
+
+  testWidgets('muestra las advertencias de la respuesta', (t) async {
+    final s = await abrir(t);
+    s.responder = (c) => _json(respuesta('Estado del lote', advertencias: ['Las lecturas disponibles no son recientes']));
+    await escribir(t, 'estado');
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('advertencias')), findsOneWidget);
+    expect(find.text('Las lecturas disponibles no son recientes'), findsOneWidget);
+  });
+
+  testWidgets('sin conexión: mensaje claro, no queda enviado y se puede reintentar', (t) async {
+    final s = await abrir(t);
+    s.sinRed = true;
+    await escribir(t, '¿Qué es la fumagina?');
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('error_chat')), findsOneWidget);
+    expect(find.textContaining('necesita conexión'), findsOneWidget);
+    expect(find.text('¿Qué es la fumagina?'), findsNothing); // no se encola ni se muestra como enviado
+    expect(s.peticiones, isEmpty);
+    s.sinRed = false;
+    await t.tap(find.text('Reintentar'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('error_chat')), findsNothing);
+    expect(find.text('Respuesta a: ¿Qué es la fumagina?'), findsOneWidget);
+  });
+
+  testWidgets('error del servidor: muestra su mensaje', (t) async {
+    final s = await abrir(t);
+    s.responder = (c) => _json({'statusCode': 429, 'message': 'Demasiadas preguntas seguidas. Intente de nuevo en 30 segundos.'}, 429);
+    await escribir(t, 'hola');
+    await t.pumpAndSettle();
+    expect(find.textContaining('Demasiadas preguntas seguidas'), findsOneWidget);
+  });
+
+  test('el modelo lee el contrato de la API', () {
+    final r = RespuestaChat.fromJson(respuesta('x', sugerencias: ['a'], advertencias: ['b'], menu: true));
+    expect(r.fuentes.single.tipo, 'conocimiento');
+    expect(r.menu, isTrue);
+    expect(MensajeChat.asistente(r).aTurno(), {
+      'rol': 'asistente',
+      'texto': 'x',
+      'sugerencias': ['a'],
+    });
+  });
+}
