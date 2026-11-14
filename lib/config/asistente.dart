@@ -7,7 +7,10 @@ class AsistenteConfig {
   static const String nombre = 'Anona';
 
   /// Subtítulo de la pantalla de chat.
-  static const String rol = 'Asistente fitosanitaria de la guanábana';
+  static const String rol = 'Tu asistente experta en guanábana';
+
+  /// Saludo del globo de la bienvenida.
+  static const String saludo = '¡Hola! Soy $nombre. ¿En qué te ayudo?';
 
   /// Imagen de la mascota (WebP con transparencia). Ver docs/COMO_CAMBIAR_MASCOTA.md.
   static const String imagen = 'assets/anona/anona_cuerpo.webp';

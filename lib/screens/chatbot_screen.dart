@@ -176,13 +176,13 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
         Center(
           child: AnonaMascota(
             alto: AnonaImagenes.altoBienvenida(context),
-            saludo: '¡Hola! Soy ${AsistenteConfig.nombre}. ¿En qué le ayudo?',
+            saludo: AsistenteConfig.saludo,
           ),
         ),
         const SizedBox(height: 12),
         const Text(
-          'Pregúnteme sobre enfermedades, plagas, productos, sensores y el estado de los lotes. '
-          'Respondo con la base de conocimientos del cultivo y los registros del sistema.',
+          'Pregúntame por plagas, enfermedades, productos, sensores o el estado de tus lotes. '
+          'Si eliges un lote arriba, te respondo solo sobre ese lote.',
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 16),
@@ -296,7 +296,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
               maxLines: 4,
               textInputAction: TextInputAction.send,
               onSubmitted: _enviar,
-              decoration: const InputDecoration(hintText: 'Escriba su consulta…', counterText: '', isDense: true),
+              decoration: const InputDecoration(hintText: 'Escribe tu pregunta…', counterText: '', isDense: true),
             ),
           ),
           IconButton(

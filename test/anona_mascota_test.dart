@@ -56,7 +56,7 @@ void main() {
     await t.pumpWidget(chat());
     await cuadros(t, 1600);
     expect(find.byType(AnonaMascota), findsOneWidget);
-    expect(find.text('¡Hola! Soy ${AsistenteConfig.nombre}. ¿En qué le ayudo?'), findsOneWidget);
+    expect(find.text(AsistenteConfig.saludo), findsOneWidget);
     expect(find.descendant(of: find.byType(AppBar), matching: find.byType(AnonaAvatar)), findsOneWidget);
     expect(mascota(t).animando, isTrue); // flota y respira
   });
@@ -132,7 +132,7 @@ void main() {
     await t.pumpWidget(chat(reducir: true));
     await t.pumpAndSettle(); // termina: no hay animaciones en bucle
     expect(mascota(t).animando, isFalse);
-    expect(find.text('¡Hola! Soy ${AsistenteConfig.nombre}. ¿En qué le ayudo?'), findsOneWidget);
+    expect(find.text(AsistenteConfig.saludo), findsOneWidget);
     await t.drag(find.byKey(const Key('anona_mascota')), const Offset(60, -40));
     await t.pump();
     expect(mascota(t).inclinacion, Offset.zero);
