@@ -96,15 +96,14 @@ void main() {
     expect(s.peticiones.single, {'mensaje': '¿Qué es la antracnosis?'});
   });
 
-  testWidgets('las fuentes son plegables', (t) async {
+  testWidgets('no muestra de dónde sale la información (fuentes)', (t) async {
     await abrir(t);
     await escribir(t, 'síntomas de antracnosis');
     await t.pumpAndSettle();
-    expect(find.text('Fuentes (1)'), findsOneWidget);
+    expect(find.text('Respuesta a: síntomas de antracnosis'), findsOneWidget);
+    expect(find.textContaining('Fuentes'), findsNothing);
     expect(find.textContaining('Antracnosis › Síntomas'), findsNothing);
-    await t.tap(find.text('Fuentes (1)'));
-    await t.pumpAndSettle();
-    expect(find.textContaining('Antracnosis › Síntomas'), findsOneWidget);
+    expect(find.byKey(const Key('fuentes')), findsNothing);
   });
 
   testWidgets('las sugerencias se tocan y se envían con el historial', (t) async {
@@ -155,13 +154,14 @@ void main() {
     expect(s.peticiones.last['lote_id'], 4);
   });
 
-  testWidgets('muestra las advertencias de la respuesta', (t) async {
+  testWidgets('no muestra la caja de avisos técnicos (el aviso ya viene dentro del texto)', (t) async {
     final s = await abrir(t);
-    s.responder = (c) => _json(respuesta('Estado del lote', advertencias: ['Las lecturas disponibles no son recientes']));
+    s.responder = (c) => _json(respuesta('Las lecturas son del 26/10, así que no reflejan las condiciones de hoy.', advertencias: ['El modelo de lenguaje no está disponible']));
     await escribir(t, 'estado');
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('advertencias')), findsOneWidget);
-    expect(find.text('Las lecturas disponibles no son recientes'), findsOneWidget);
+    expect(find.text('Las lecturas son del 26/10, así que no reflejan las condiciones de hoy.'), findsOneWidget);
+    expect(find.byKey(const Key('advertencias')), findsNothing);
+    expect(find.textContaining('modelo de lenguaje'), findsNothing);
   });
 
   testWidgets('sin conexión: mensaje claro, no queda enviado y se puede reintentar', (t) async {

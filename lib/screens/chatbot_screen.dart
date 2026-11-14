@@ -226,7 +226,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
       child: Container(
         constraints: BoxConstraints(maxWidth: ancho),
         margin: const EdgeInsets.symmetric(vertical: 4),
-        // Material (y no un BoxDecoration) para que la lista plegable de fuentes muestre bien su efecto al tocar.
+        // Material: fondo y borde de la burbuja (las sugerencias tocables muestran su efecto encima).
         child: Material(
           color: Colors.white,
           shape: RoundedRectangleBorder(
@@ -239,53 +239,8 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SelectableText(r.respuesta),
-                if (r.advertencias.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    key: const Key('advertencias'),
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(color: AppColors.tertiarySoft, borderRadius: BorderRadius.circular(8)),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: r.advertencias
-                          .map(
-                            (a) => Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 2),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Icon(Icons.info_outline, size: 16, color: AppColors.tertiary),
-                                  const SizedBox(width: 6),
-                                  Expanded(child: Text(a, style: const TextStyle(fontSize: 12))),
-                                ],
-                              ),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                  ),
-                ],
-                if (r.fuentes.isNotEmpty)
-                  Theme(
-                    data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                    child: ExpansionTile(
-                      key: const Key('fuentes'),
-                      tilePadding: EdgeInsets.zero,
-                      dense: true,
-                      title: Text('Fuentes (${r.fuentes.length})', style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
-                      children: r.fuentes
-                          .map(
-                            (f) => ListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              leading: Icon(f.tipo == 'conocimiento' ? Icons.menu_book_outlined : Icons.storage_outlined, size: 18),
-                              title: Text(f.titulo, style: const TextStyle(fontSize: 12)),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                  ),
+                // Las fuentes y los avisos técnicos siguen en el API, pero la app no los muestra: los avisos de seguridad
+                // (producto prohibido, sensor sin rango, dato desactualizado) ya vienen redactados dentro de la respuesta.
                 if (ultimo && r.sugerencias.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Wrap(
