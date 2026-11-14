@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'chatbot_screen.dart';
 import 'mis_tareas_screen.dart';
 import 'seleccionar_lote_screen.dart';
+import '../widgets/anona_mascota.dart';
 import '../widgets/catalogo_resumen_card.dart';
 import '../services/cambios.dart';
 import '../services/erp_service.dart';
@@ -44,6 +45,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _revisarConexion();
     _sincronizar().then((_) => _precargar()); // al abrir: envía lo guardado y refresca lo local
     WidgetsBinding.instance.addObserver(this);
+    // Imagen de Anona decodificada antes de abrir el chat (después del primer cuadro, sin retrasar el inicio).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AnonaImagenes.precargar(context);
+    });
     // Sin conexión se revisa cada 10 s para recuperarse pronto; con conexión, cada 30 s.
     _revision = Timer.periodic(const Duration(seconds: 10), (t) {
       if (_sinConexion || t.tick % 3 == 0) _revisarConexion();

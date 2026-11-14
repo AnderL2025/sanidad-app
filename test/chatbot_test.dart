@@ -53,10 +53,13 @@ class ServidorChat {
   });
 }
 
+/// Abre el chat. Por defecto con «reducir animaciones» (Anona quieta) para poder usar pumpAndSettle en la bienvenida;
+/// las animaciones de Anona se prueban en anona_mascota_test.dart.
 Future<ServidorChat> abrir(WidgetTester t, {List<Lote> lotes = const []}) async {
   final s = ServidorChat();
   await t.pumpWidget(
     MaterialApp(
+      builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(disableAnimations: true), child: child!),
       home: ChatbotScreen(
         servicio: ChatbotService(api: ApiClient(cliente: s.cliente)),
         cargarLotes: () async => lotes,

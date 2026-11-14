@@ -66,6 +66,7 @@ flutter:
 
   assets:
     - assets/
+    - assets/anona/
 
   fonts:
     - family: Inter

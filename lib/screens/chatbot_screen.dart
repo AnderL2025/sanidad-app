@@ -6,6 +6,7 @@ import '../services/api_client.dart';
 import '../services/chatbot_service.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/anona_mascota.dart';
 
 /// Chat con Anona, la asistente fitosanitaria del backend de Sanidad. Requiere conexión (no se guarda ni se encola nada).
 class ChatbotScreen extends StatefulWidget {
@@ -40,6 +41,17 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
         .catchError((_) {
           // El selector de lote es opcional: sin lotes se pregunta sobre todo el cultivo.
         });
+  }
+
+  bool _precargada = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_precargada) {
+      _precargada = true;
+      AnonaImagenes.precargar(context); // por si no se precargó antes de abrir el chat
+    }
   }
 
   @override
@@ -85,7 +97,25 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text(AsistenteConfig.nombre)),
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: const Row(
+          children: [
+            AnonaAvatar(tam: AnonaImagenes.avatarCabecera),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(AsistenteConfig.nombre),
+                  Text(AsistenteConfig.rol, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400), overflow: TextOverflow.ellipsis),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
       body: Column(
         children: [
           _selectorLote(),
@@ -140,13 +170,19 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   Widget _bienvenida() {
     const ejemplos = ['¿Qué es la antracnosis?', '¿Cómo están las condiciones ambientales?', '¿Cada cuánto debo fumigar?', '¿Qué labores tengo pendientes?'];
     return ListView(
-      padding: const EdgeInsets.all(24),
+      key: const Key('bienvenida_chat'),
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
       children: [
-        const Icon(Icons.smart_toy_outlined, size: 48, color: AppColors.primary),
+        Center(
+          child: AnonaMascota(
+            alto: AnonaImagenes.altoBienvenida(context),
+            saludo: '¡Hola! Soy ${AsistenteConfig.nombre}. ¿En qué le ayudo?',
+          ),
+        ),
         const SizedBox(height: 12),
         const Text(
-          'Consulte sobre enfermedades, plagas, productos, sensores y el estado de los lotes. '
-          'Las respuestas salen de la base de conocimientos y de los registros del sistema.',
+          'Pregúnteme sobre enfermedades, plagas, productos, sensores y el estado de los lotes. '
+          'Respondo con la base de conocimientos del cultivo y los registros del sistema.',
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 16),
@@ -175,6 +211,16 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
       );
     }
     final r = m.respuesta!;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(padding: EdgeInsets.only(top: 6, right: 6), child: AnonaAvatar()),
+        Flexible(child: _contenidoRespuesta(r, ultimo, ancho - AnonaImagenes.avatarMensaje - 6)),
+      ],
+    );
+  }
+
+  Widget _contenidoRespuesta(RespuestaChat r, bool ultimo, double ancho) {
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -317,11 +363,13 @@ class _Escribiendo extends StatelessWidget {
     alignment: Alignment.centerLeft,
     child: Padding(
       key: Key('escribiendo'),
-      padding: EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+      padding: EdgeInsets.symmetric(vertical: 8),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+          AnonaAvatar(),
+          SizedBox(width: 8),
+          PuntosEscribiendo(),
           SizedBox(width: 8),
           Text('${AsistenteConfig.nombre} está escribiendo…', style: TextStyle(color: AppColors.textMuted)),
         ],

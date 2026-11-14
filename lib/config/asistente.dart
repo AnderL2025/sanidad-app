@@ -11,4 +11,7 @@ class AsistenteConfig {
 
   /// Imagen de la mascota (WebP con transparencia). Ver docs/COMO_CAMBIAR_MASCOTA.md.
   static const String imagen = 'assets/anona/anona_cuerpo.webp';
+
+  /// Cara de Anona para el avatar pequeño (cabecera y respuestas).
+  static const String avatar = 'assets/anona/anona_avatar.webp';
 }
