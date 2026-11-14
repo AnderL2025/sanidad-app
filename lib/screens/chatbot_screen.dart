@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/asistente.dart';
 import '../models/lote.dart';
 import '../models/mensaje_chat.dart';
 import '../services/api_client.dart';
@@ -6,7 +7,7 @@ import '../services/chatbot_service.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 
-/// Asistente fitosanitario: chat con el backend de Sanidad. Requiere conexión (no se guarda ni se encola nada).
+/// Chat con Anona, la asistente fitosanitaria del backend de Sanidad. Requiere conexión (no se guarda ni se encola nada).
 class ChatbotScreen extends StatefulWidget {
   const ChatbotScreen({super.key, this.servicio, this.cargarLotes});
 
@@ -84,7 +85,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Asistente fitosanitario')),
+      appBar: AppBar(title: const Text(AsistenteConfig.nombre)),
       body: Column(
         children: [
           _selectorLote(),
@@ -322,7 +323,7 @@ class _Escribiendo extends StatelessWidget {
         children: [
           SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
           SizedBox(width: 8),
-          Text('El asistente está escribiendo…', style: TextStyle(color: AppColors.textMuted)),
+          Text('${AsistenteConfig.nombre} está escribiendo…', style: TextStyle(color: AppColors.textMuted)),
         ],
       ),
     ),
