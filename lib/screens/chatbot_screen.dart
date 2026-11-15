@@ -190,7 +190,9 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
           spacing: 8,
           runSpacing: 8,
           alignment: WrapAlignment.center,
-          children: ejemplos.map((e) => ActionChip(label: Text(e), onPressed: () => _enviar(e))).toList(),
+          children: ejemplos
+              .map((e) => chipSugerencia(e, maxAncho: MediaQuery.of(context).size.width - 48, fontSize: 14, onPressed: () => _enviar(e)))
+              .toList(),
         ),
       ],
     );
@@ -248,8 +250,9 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                     runSpacing: 6,
                     children: [
                       for (var i = 0; i < r.sugerencias.length; i++)
-                        ActionChip(
-                          label: Text(r.menu ? '${i + 1}. ${r.sugerencias[i]}' : r.sugerencias[i], style: const TextStyle(fontSize: 12)),
+                        chipSugerencia(
+                          r.menu ? '${i + 1}. ${r.sugerencias[i]}' : r.sugerencias[i],
+                          maxAncho: ancho - 24,
                           onPressed: _escribiendo ? null : () => _enviar(r.sugerencias[i]),
                         ),
                     ],
@@ -329,6 +332,17 @@ class _Escribiendo extends StatelessWidget {
           Text('${AsistenteConfig.nombre} está escribiendo…', style: TextStyle(color: AppColors.textMuted)),
         ],
       ),
+    ),
+  );
+}
+
+/// Botón de sugerencia: el texto salta de línea (máximo 2) en vez de cortarse con "…" a la primera línea.
+Widget chipSugerencia(String texto, {required double maxAncho, VoidCallback? onPressed, double fontSize = 12}) {
+  return ConstrainedBox(
+    constraints: BoxConstraints(maxWidth: maxAncho),
+    child: ActionChip(
+      label: Text(texto, maxLines: 2, softWrap: true, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: fontSize)),
+      onPressed: onPressed,
     ),
   );
 }
