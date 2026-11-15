@@ -43,8 +43,20 @@ class ServidorChat {
   bool sinRed = false;
   http.Response Function(Map<String, dynamic> cuerpo) responder = (c) => _json(respuesta('Respuesta a: ${c['mensaje']}'));
 
+  /// Sugerencias de la portada (GET /chatbot/sugerencias); null = el servidor falla y la app usa las fijas.
+  List<Map<String, String>>? sugerenciasInicio = [
+    {'texto': '¿Qué labores tengo hoy?', 'pregunta': '¿Qué labores tengo pendientes?'},
+    {'texto': '¿Qué plantas están graves?', 'pregunta': '¿Qué plantas están graves?'},
+  ];
+  final pedidasSugerencias = <String>[];
+
   late final cliente = MockClient((r) async {
     if (sinRed) throw http.ClientException('sin conexión');
+    if (r.method == 'GET' && r.url.path == '/api/v1/chatbot/sugerencias') {
+      pedidasSugerencias.add(r.url.query);
+      if (sugerenciasInicio == null) return http.Response('error', 500);
+      return _json({'sugerencias': sugerenciasInicio});
+    }
     final cuerpo = jsonDecode(r.body) as Map<String, dynamic>;
     expect(r.url.path, '/api/v1/chatbot/preguntas');
     expect(r.headers['Authorization'], 'Bearer tok');
@@ -186,6 +198,53 @@ void main() {
     expect(r.reporte, 'r');
     expect(r.registrar?.loteId, 5);
     expect(r.registrar?.codigoPlanta, isNull);
+  });
+
+  for (final tam in const [Size(320, 560), Size(390, 780), Size(430, 1000)]) {
+    testWidgets('portada en ${tam.width.toInt()}x${tam.height.toInt()}: sin desbordes, mascota completa y sugerencias del servidor', (t) async {
+      t.view.physicalSize = tam * t.view.devicePixelRatio;
+      addTearDown(t.view.resetPhysicalSize);
+      await abrir(t);
+      expect(t.takeException(), isNull);
+      final selector = t.getRect(find.byKey(const Key('selector_lote')));
+      final mascota = t.getRect(find.byKey(const Key('anona_transformacion')));
+      expect(mascota.top, greaterThanOrEqualTo(selector.bottom), reason: 'la cabeza no debe quedar bajo el selector de lote');
+      expect(find.text('¿Qué plantas están graves?'), findsOneWidget);
+    });
+  }
+
+  testWidgets('portada: si el endpoint falla, muestra las sugerencias fijas; con un lote pide las de ese lote', (t) async {
+    final s = ServidorChat()..sugerenciasInicio = null;
+    await t.pumpWidget(MaterialApp(
+      builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(disableAnimations: true), child: child!),
+      home: ChatbotScreen(servicio: ChatbotService(api: ApiClient(cliente: s.cliente)), cargarLotes: () async => [Lote.fromJson({'id': 1, 'codigo_lote': 'T001-L1', 'nombre_lote': 'Lote 1', 'estado': 'ACTIVO'})]),
+    ));
+    await t.pumpAndSettle();
+    expect(find.text('Mi planta está mal'), findsOneWidget);
+    await t.tap(find.byKey(const Key('selector_lote')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Lote 1 (T001-L1)').last);
+    await t.pumpAndSettle();
+    expect(s.pedidasSugerencias.last, 'lote_id=1');
+  });
+
+  testWidgets('conversación corta: pegada abajo; respuesta larga: se ve su inicio', (t) async {
+    t.view.physicalSize = const Size(390, 700) * t.view.devicePixelRatio;
+    addTearDown(t.view.resetPhysicalSize);
+    final s = await abrir(t);
+    await escribir(t, 'hola');
+    await t.pumpAndSettle();
+    final entrada = t.getRect(find.byKey(const Key('entrada_chat')));
+    final ultima = t.getRect(find.text('Respuesta a: hola'));
+    expect(entrada.top - ultima.bottom, lessThan(120), reason: 'no debe quedar un gran espacio en blanco debajo');
+    final larga = 'INICIO de la respuesta. ${'Texto de relleno para una respuesta muy larga. ' * 60}FIN.';
+    s.responder = (c) => _json(respuesta(larga));
+    await escribir(t, 'dime algo largo');
+    await t.pumpAndSettle();
+    final inicio = t.getRect(find.textContaining('INICIO de la respuesta'));
+    final lista = t.getRect(find.byKey(const Key('lista_chat')));
+    expect(inicio.top, greaterThanOrEqualTo(lista.top - 1), reason: 'el inicio de la respuesta debe quedar visible');
+    expect(inicio.top, lessThan(lista.top + 80));
   });
 
   testWidgets('el selector de lote es opcional y se envía como lote_id', (t) async {

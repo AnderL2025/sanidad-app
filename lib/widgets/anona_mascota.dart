@@ -207,7 +207,7 @@ class AnonaMascotaState extends State<AnonaMascota> with TickerProviderStateMixi
         RepaintBoundary(
           child: SizedBox(
             width: ancho,
-            height: alto + 22,
+            height: alto + 36, // 14 px de margen arriba: el vaivén sube la imagen hasta 10 px y no debe recortarse
             child: LayoutBuilder(
               // Listener (punteros crudos) y no GestureDetector: no compite con el desplazamiento de la lista, así la
               // inclinación sigue al dedo aunque el gesto sea vertical.
@@ -250,7 +250,7 @@ class AnonaMascotaState extends State<AnonaMascota> with TickerProviderStateMixi
                         Positioned(
                           left: 0,
                           right: 0,
-                          top: 0,
+                          top: 14,
                           bottom: 10,
                           child: Transform(key: const Key('anona_transformacion'), alignment: Alignment.center, transform: m, child: child),
                         ),

@@ -33,4 +33,34 @@ class ChatbotService {
       rethrow;
     }
   }
+
+  /// Sugerencias de inicio calculadas por el backend con los datos reales (GET /chatbot/sugerencias). Si falla, las fijas.
+  Future<List<SugerenciaInicio>> sugerencias({int? loteId}) async {
+    try {
+      final r = await _api.get('/chatbot/sugerencias${loteId != null ? '?lote_id=$loteId' : ''}', usarCache: false);
+      final lista = r is Map && r['sugerencias'] is List ? r['sugerencias'] as List : const [];
+      final out = lista
+          .whereType<Map>()
+          .where((s) => s['texto'] is String && s['pregunta'] is String)
+          .map((s) => SugerenciaInicio(s['texto'] as String, s['pregunta'] as String))
+          .toList();
+      return out.isEmpty ? SugerenciaInicio.fijas : out.take(4).toList();
+    } catch (_) {
+      return SugerenciaInicio.fijas;
+    }
+  }
+}
+
+/// Botón de la portada: etiqueta corta y la pregunta que se envía.
+class SugerenciaInicio {
+  final String texto;
+  final String pregunta;
+  const SugerenciaInicio(this.texto, this.pregunta);
+
+  static const fijas = [
+    SugerenciaInicio('¿Qué labores tengo hoy?', '¿Qué labores tengo pendientes?'),
+    SugerenciaInicio('¿Cómo están los sensores?', '¿Cómo están los sensores?'),
+    SugerenciaInicio('Mi planta está mal', 'Mi planta está mal'),
+    SugerenciaInicio('¿Qué es la antracnosis?', '¿Qué es la antracnosis?'),
+  ];
 }

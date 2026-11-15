@@ -33,10 +33,18 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   bool _escribiendo = false;
   String? _error; // último error (sin conexión, servidor…)
   String? _pendiente; // mensaje que falló, para reintentar
+  List<SugerenciaInicio> _inicio = SugerenciaInicio.fijas; // portada: calculadas con la BD o las fijas
+  final _claveUltima = GlobalKey(); // última respuesta: al llegar se muestra su INICIO
+
+  Future<void> _cargarSugerencias() async {
+    final s = await _servicio.sugerencias(loteId: _loteId);
+    if (mounted && _mensajes.isEmpty) setState(() => _inicio = s);
+  }
 
   @override
   void initState() {
     super.initState();
+    _cargarSugerencias();
     (widget.cargarLotes ?? () => SanidadService().obtenerLotes())()
         .then((l) {
           if (mounted) setState(() => _lotes = l);
@@ -104,6 +112,8 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
       final r = await _servicio.preguntar(m, historial: historial, loteId: _loteId);
       if (!mounted) return;
       setState(() => _mensajes.add(MensajeChat.asistente(r)));
+      _mostrarInicioRespuesta();
+      return;
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -113,12 +123,22 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
       });
     } finally {
       if (mounted) setState(() => _escribiendo = false);
-      _bajar();
     }
+    _bajar();
   }
 
   void _bajar() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+  });
+
+  /// Al llegar una respuesta larga se deja visible su INICIO (no su final); si es corta, queda abajo como siempre.
+  void _mostrarInicioRespuesta() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final c = _claveUltima.currentContext;
+    if (c != null) {
+      Scrollable.ensureVisible(c, alignment: 0.0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    } else {
+      _bajar();
+    }
   });
 
   @override
@@ -149,11 +169,22 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
           Expanded(
             child: _mensajes.isEmpty && !_escribiendo
                 ? _bienvenida()
-                : ListView.builder(
-                    controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                    itemCount: _mensajes.length + (_escribiendo ? 1 : 0),
-                    itemBuilder: (_, i) => i == _mensajes.length ? const _Escribiendo() : _burbuja(_mensajes[i], i == _mensajes.length - 1),
+                // Con pocos mensajes la conversación queda pegada abajo (junto a la caja de texto), sin un hueco blanco.
+                : Align(
+                    alignment: Alignment.bottomCenter,
+                    child: ListView.builder(
+                      key: const Key('lista_chat'),
+                      controller: _scroll,
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                      itemCount: _mensajes.length + (_escribiendo ? 1 : 0),
+                      itemBuilder: (_, i) => i == _mensajes.length
+                          ? const _Escribiendo()
+                          : KeyedSubtree(
+                              key: i == _mensajes.length - 1 && !_mensajes[i].deUsuario ? _claveUltima : null,
+                              child: _burbuja(_mensajes[i], i == _mensajes.length - 1),
+                            ),
+                    ),
                   ),
           ),
           if (_error != null) _barraError(),
@@ -187,7 +218,13 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                 ),
               ),
             ],
-            onChanged: _escribiendo ? null : (v) => setState(() => _loteId = v),
+            onChanged: _escribiendo
+                ? null
+                : (v) {
+                    setState(() => _loteId = v);
+                    // Con un lote elegido, las sugerencias de la portada son de ese lote.
+                    if (_mensajes.isEmpty) _cargarSugerencias();
+                  },
           ),
         ),
       ],
@@ -195,33 +232,44 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   );
 
   Widget _bienvenida() {
-    const ejemplos = ['¿Qué es la antracnosis?', '¿Cómo están las condiciones ambientales?', '¿Cada cuánto debo fumigar?', '¿Qué labores tengo pendientes?'];
-    return ListView(
-      key: const Key('bienvenida_chat'),
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-      children: [
-        Center(
-          child: AnonaMascota(
-            alto: AnonaImagenes.altoBienvenida(context),
-            saludo: AsistenteConfig.saludo,
+    // Tamaños proporcionales a la altura DISPONIBLE (no a la pantalla): así la mascota no se corta contra el selector de
+    // lote ni deja un hueco; en pantallas bajas todo se desplaza.
+    return LayoutBuilder(
+      builder: (context, c) {
+        final alto = (c.maxHeight * 0.34).clamp(96.0, 240.0);
+        return SingleChildScrollView(
+          key: const Key('bienvenida_chat'),
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: (c.maxHeight - 16).clamp(0.0, double.infinity)),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                // Margen arriba para el vaivén de la animación (sube hasta ~10 px).
+                Padding(
+                  padding: const EdgeInsets.only(top: 18),
+                  child: AnonaMascota(alto: alto, saludo: AsistenteConfig.saludo),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Pregúntame por plagas, enfermedades, productos, sensores o el estado de tus lotes. '
+                  'Si eliges un lote arriba, te respondo solo sobre ese lote.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: _inicio
+                      .map((s) => chipSugerencia(s.texto, maxAncho: c.maxWidth - 48, fontSize: 14, onPressed: () => _enviar(s.pregunta)))
+                      .toList(),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        const Text(
-          'Pregúntame por plagas, enfermedades, productos, sensores o el estado de tus lotes. '
-          'Si eliges un lote arriba, te respondo solo sobre ese lote.',
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.center,
-          children: ejemplos
-              .map((e) => chipSugerencia(e, maxAncho: MediaQuery.of(context).size.width - 48, fontSize: 14, onPressed: () => _enviar(e)))
-              .toList(),
-        ),
-      ],
+        );
+      },
     );
   }
 
