@@ -7,6 +7,13 @@ class FuenteChat {
   factory FuenteChat.fromJson(Map<String, dynamic> j) => FuenteChat(tipo: (j['tipo'] ?? 'datos').toString(), titulo: (j['titulo'] ?? '').toString());
 }
 
+/// «Registrar detección» que propone Anona tras un hallazgo nuevo (lote y, si se sabe, planta).
+class AccionRegistrar {
+  final int loteId;
+  final String? codigoPlanta;
+  const AccionRegistrar({required this.loteId, this.codigoPlanta});
+}
+
 class RespuestaChat {
   final String respuesta;
   final String intencion;
@@ -14,6 +21,8 @@ class RespuestaChat {
   final List<String> sugerencias;
   final List<String> advertencias;
   final bool menu; // las sugerencias son opciones numeradas
+  final String? reporte; // hallazgo nuevo: texto para copiar y enviar al ingeniero
+  final AccionRegistrar? registrar; // abrir el formulario de detección (la persona confirma)
 
   const RespuestaChat({
     required this.respuesta,
@@ -22,6 +31,8 @@ class RespuestaChat {
     this.sugerencias = const [],
     this.advertencias = const [],
     this.menu = false,
+    this.reporte,
+    this.registrar,
   });
 
   factory RespuestaChat.fromJson(Map<String, dynamic> j) {
@@ -34,6 +45,10 @@ class RespuestaChat {
       sugerencias: textos(j['sugerencias']),
       advertencias: textos(j['advertencias']),
       menu: datos is Map && datos['menu'] == true,
+      reporte: j['reporte'] is String ? j['reporte'] as String : null,
+      registrar: j['acciones'] is List
+          ? (j['acciones'] as List).whereType<Map>().where((a) => a['tipo'] == 'registrar_deteccion' && a['lote_id'] is int).map((a) => AccionRegistrar(loteId: a['lote_id'] as int, codigoPlanta: a['codigo_planta']?.toString())).firstOrNull
+          : null,
     );
   }
 }

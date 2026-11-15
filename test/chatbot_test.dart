@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -153,6 +154,38 @@ void main() {
     await t.tap(find.text(larga));
     await t.pumpAndSettle();
     expect(s.peticiones.last['mensaje'], larga);
+  });
+
+  testWidgets('hallazgo nuevo: muestra «Copiar reporte» y «Registrar detección»; copiar avisa', (t) async {
+    final s = await abrir(t);
+    s.responder = (c) => _json({
+          ...respuesta('Lo más parecido que tengo registrado es…'),
+          'reporte': 'Reporte de hallazgo – 15/11/2026\nLote: Lote 1 (T001-L1)',
+          'acciones': [
+            {'tipo': 'registrar_deteccion', 'lote_id': 1, 'codigo_planta': 'T001-L1-F03C04'},
+          ],
+        });
+    await escribir(t, 'Encontré un bicho que no conozco');
+    await t.pumpAndSettle();
+    expect(find.text('Copiar reporte'), findsOneWidget);
+    expect(find.text('Registrar detección'), findsOneWidget);
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
+    await t.tap(find.text('Copiar reporte'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Reporte copiado'), findsOneWidget);
+  });
+
+  test('el modelo lee el reporte y la acción de registrar', () {
+    final r = RespuestaChat.fromJson({
+      ...respuesta('x'),
+      'reporte': 'r',
+      'acciones': [
+        {'tipo': 'registrar_deteccion', 'lote_id': 5, 'codigo_planta': null},
+      ],
+    });
+    expect(r.reporte, 'r');
+    expect(r.registrar?.loteId, 5);
+    expect(r.registrar?.codigoPlanta, isNull);
   });
 
   testWidgets('el selector de lote es opcional y se envía como lote_id', (t) async {

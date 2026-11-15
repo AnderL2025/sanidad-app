@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../config/asistente.dart';
 import '../models/lote.dart';
 import '../models/mensaje_chat.dart';
+import '../models/planta.dart';
+import 'registrar_afectacion_screen.dart';
 import '../services/api_client.dart';
 import '../services/chatbot_service.dart';
 import '../services/sanidad_service.dart';
@@ -59,6 +62,30 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
     _texto.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// Abre el formulario de detección que ya existe, con el lote y la planta precargados si se conocen.
+  Future<void> _abrirRegistro(AccionRegistrar a) async {
+    final mensajero = ScaffoldMessenger.of(context);
+    try {
+      final servicio = SanidadService();
+      final lotes = _lotes.isNotEmpty ? _lotes : await servicio.obtenerLotes();
+      final lote = lotes.firstWhere((l) => l.id == a.loteId);
+      final plantas = await servicio.obtenerPlantasPorLote(a.loteId);
+      if (!mounted) return;
+      Planta? planta = plantas.where((p) => p.codigoPlanta == a.codigoPlanta).firstOrNull;
+      planta ??= await showDialog<Planta>(
+        context: context,
+        builder: (c) => SimpleDialog(
+          title: const Text('¿En qué planta?'),
+          children: [for (final p in plantas) SimpleDialogOption(onPressed: () => Navigator.pop(c, p), child: Text(p.codigoPlanta))],
+        ),
+      );
+      if (planta == null || !mounted) return;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => RegistrarAfectacionScreen(lote: lote, planta: planta!)));
+    } catch (_) {
+      mensajero.showSnackBar(const SnackBar(content: Text('No pude abrir el formulario. Revisa la conexión e inténtalo otra vez.')));
+    }
   }
 
   Future<void> _enviar(String mensaje) async {
@@ -254,6 +281,31 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                           r.menu ? '${i + 1}. ${r.sugerencias[i]}' : r.sugerencias[i],
                           maxAncho: ancho - 24,
                           onPressed: _escribiendo ? null : () => _enviar(r.sugerencias[i]),
+                        ),
+                    ],
+                  ),
+                ],
+                // Hallazgo nuevo: reporte para el ingeniero y, si se sabe el lote, abrir el formulario de detección.
+                // Anona nunca registra nada: la persona revisa y confirma en el formulario.
+                if (r.reporte != null) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.copy, size: 16),
+                        label: const Text('Copiar reporte'),
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: r.reporte!));
+                          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reporte copiado. Pégalo en un mensaje al ingeniero.')));
+                        },
+                      ),
+                      if (r.registrar != null)
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.edit_note, size: 16),
+                          label: const Text('Registrar detección'),
+                          onPressed: () => _abrirRegistro(r.registrar!),
                         ),
                     ],
                   ),
