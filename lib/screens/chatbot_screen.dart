@@ -116,10 +116,48 @@ class _ChatbotScreenState extends State<ChatbotScreen> with WidgetsBindingObserv
   List<SugerenciaInicio> _inicio = SugerenciaInicio.fijas; // portada: calculadas con la BD o las fijas
   final _claveUltima = GlobalKey(); // última respuesta: al llegar se muestra su INICIO
 
+  List<AvisoHoy> _avisos = const []; // «Resumen de hoy» (sin avisos, no se muestra la tarjeta)
+
   Future<void> _cargarSugerencias() async {
-    final s = await _servicio.sugerencias(loteId: _loteId);
-    if (mounted && _mensajes.isEmpty) setState(() => _inicio = s);
+    final r = await Future.wait([_servicio.sugerencias(loteId: _loteId), _servicio.avisos(loteId: _loteId)]);
+    if (mounted && _mensajes.isEmpty) {
+      setState(() {
+        _inicio = r[0] as List<SugerenciaInicio>;
+        _avisos = r[1] as List<AvisoHoy>;
+      });
+    }
   }
+
+  Widget _resumenDeHoy() => Card(
+    key: const Key('resumen_hoy'),
+    margin: const EdgeInsets.only(bottom: 12),
+    color: AppColors.primarySoft,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Resumen de hoy', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          for (final a in _avisos)
+            InkWell(
+              onTap: () => _enviar(a.pregunta),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(padding: EdgeInsets.only(top: 2, right: 6), child: Icon(Icons.notifications_active_outlined, size: 16, color: AppColors.primary)),
+                    Expanded(child: Text(a.texto, maxLines: 2, overflow: TextOverflow.ellipsis)),
+                    const Icon(Icons.chevron_right, size: 18),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 
   @override
   void initState() {
@@ -348,6 +386,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with WidgetsBindingObserv
                   child: AnonaMascota(alto: alto, saludo: AsistenteConfig.saludo),
                 ),
                 const SizedBox(height: 12),
+                if (_avisos.isNotEmpty) _resumenDeHoy(),
                 const Text(
                   'Pregúntame por plagas, enfermedades, productos, sensores o el estado de tus lotes. '
                   'Si eliges un lote arriba, te respondo solo sobre ese lote.',

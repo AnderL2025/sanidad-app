@@ -50,6 +50,8 @@ class ServidorChat {
     {'texto': '¿Qué plantas están graves?', 'pregunta': '¿Qué plantas están graves?'},
   ];
   final pedidasSugerencias = <String>[];
+  /// Avisos del «Resumen de hoy» (GET /chatbot/avisos).
+  List<Map<String, dynamic>> avisosHoy = const [];
 
   late final cliente = MockClient((r) async {
     if (sinRed) throw http.ClientException('sin conexión');
@@ -58,6 +60,7 @@ class ServidorChat {
       if (sugerenciasInicio == null) return http.Response('error', 500);
       return _json({'sugerencias': sugerenciasInicio});
     }
+    if (r.method == 'GET' && r.url.path == '/api/v1/chatbot/avisos') return _json({'avisos': avisosHoy});
     final cuerpo = jsonDecode(r.body) as Map<String, dynamic>;
     // Sin expect aquí: puede correr durante un pumpAndSettle (p. ej. un envío lanzado por el micrófono).
     if (r.url.path != '/api/v1/chatbot/preguntas') throw StateError('ruta inesperada: ${r.url.path}');
@@ -301,6 +304,25 @@ void main() {
     final lista = t.getRect(find.byKey(const Key('lista_chat')));
     expect(inicio.top, greaterThanOrEqualTo(lista.top - 1), reason: 'el inicio de la respuesta debe quedar visible');
     expect(inicio.top, lessThan(lista.top + 80));
+  });
+
+  testWidgets('«Resumen de hoy»: cada aviso lanza su pregunta; sin avisos no se muestra la tarjeta', (t) async {
+    final s0 = await abrir(t);
+    expect(find.byKey(const Key('resumen_hoy')), findsNothing);
+    expect(s0.peticiones, isEmpty);
+    final s = ServidorChat()
+      ..avisosHoy = [
+        {'tipo': 'labor_atrasada', 'texto': 'Tratamiento del perforador: atrasada 18 días', 'pregunta': '¿Qué labores tengo pendientes?', 'lote_id': 1},
+      ];
+    await t.pumpWidget(MaterialApp(
+      builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(disableAnimations: true), child: child!),
+      home: ChatbotScreen(key: UniqueKey(), servicio: ChatbotService(api: ApiClient(cliente: s.cliente)), cargarLotes: () async => const []),
+    ));
+    await t.pumpAndSettle();
+    expect(find.text('Resumen de hoy'), findsOneWidget);
+    await t.tap(find.text('Tratamiento del perforador: atrasada 18 días'));
+    await t.pumpAndSettle();
+    expect(s.peticiones.single['mensaje'], '¿Qué labores tengo pendientes?');
   });
 
   group('micrófono', () {

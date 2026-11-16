@@ -51,6 +51,32 @@ class ChatbotService {
   }
 }
 
+/// Aviso del «Resumen de hoy» (GET /chatbot/avisos): frase corta y la pregunta que se le hace a Anona al tocarlo.
+class AvisoHoy {
+  final String tipo;
+  final String texto;
+  final String pregunta;
+  const AvisoHoy(this.tipo, this.texto, this.pregunta);
+}
+
+extension AvisosChatbot on ChatbotService {
+  /// Avisos de hoy; si falla, lista vacía (la tarjeta no se muestra).
+  Future<List<AvisoHoy>> avisos({int? loteId}) async {
+    try {
+      final r = await _api.get('/chatbot/avisos${loteId != null ? '?lote_id=$loteId' : ''}', usarCache: false);
+      final lista = r is Map && r['avisos'] is List ? r['avisos'] as List : const [];
+      return lista
+          .whereType<Map>()
+          .where((a) => a['texto'] is String && a['pregunta'] is String)
+          .map((a) => AvisoHoy((a['tipo'] ?? '').toString(), a['texto'] as String, a['pregunta'] as String))
+          .take(4)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+}
+
 /// Botón de la portada: etiqueta corta y la pregunta que se envía.
 class SugerenciaInicio {
   final String texto;
