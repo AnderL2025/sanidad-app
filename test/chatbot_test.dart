@@ -12,6 +12,7 @@ import 'package:sanidad_uleam/screens/chatbot_screen.dart';
 import 'package:sanidad_uleam/services/api_client.dart';
 import 'package:sanidad_uleam/services/cambios.dart';
 import 'package:sanidad_uleam/services/chatbot_service.dart';
+import 'package:sanidad_uleam/services/voz_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 http.Response _json(dynamic d, [int c = 200]) =>
@@ -58,8 +59,9 @@ class ServidorChat {
       return _json({'sugerencias': sugerenciasInicio});
     }
     final cuerpo = jsonDecode(r.body) as Map<String, dynamic>;
-    expect(r.url.path, '/api/v1/chatbot/preguntas');
-    expect(r.headers['Authorization'], 'Bearer tok');
+    // Sin expect aquí: puede correr durante un pumpAndSettle (p. ej. un envío lanzado por el micrófono).
+    if (r.url.path != '/api/v1/chatbot/preguntas') throw StateError('ruta inesperada: ${r.url.path}');
+    if (r.headers['Authorization'] != 'Bearer tok') throw StateError('falta el token');
     peticiones.add(cuerpo);
     if (retener != null) await retener!.future;
     return responder(cuerpo);
@@ -68,7 +70,7 @@ class ServidorChat {
 
 /// Abre el chat. Por defecto con «reducir animaciones» (Anona quieta) para poder usar pumpAndSettle en la bienvenida;
 /// las animaciones de Anona se prueban en anona_mascota_test.dart.
-Future<ServidorChat> abrir(WidgetTester t, {List<Lote> lotes = const []}) async {
+Future<ServidorChat> abrir(WidgetTester t, {List<Lote> lotes = const [], ReconocedorVoz? voz, bool? envioAutomatico}) async {
   final s = ServidorChat();
   await t.pumpWidget(
     MaterialApp(
@@ -76,11 +78,65 @@ Future<ServidorChat> abrir(WidgetTester t, {List<Lote> lotes = const []}) async 
       home: ChatbotScreen(
         servicio: ChatbotService(api: ApiClient(cliente: s.cliente)),
         cargarLotes: () async => lotes,
+        reconocedor: voz,
+        envioAutomatico: envioAutomatico,
       ),
     ),
   );
   await t.pumpAndSettle();
   return s;
+}
+
+/// Reconocedor de voz simulado: sin micrófono real; la prueba dicta el texto parcial y el final.
+class VozFalsa implements ReconocedorVoz {
+  bool disponible = true;
+  List<String> locales = const ['en_US', 'es_ES', 'es_EC'];
+  String? idiomaUsado;
+  void Function(String, bool)? _cb;
+  bool _escuchando = false;
+  int cancelaciones = 0;
+  int detenciones = 0;
+
+  void decir(String texto, {bool fin = false}) {
+    _cb?.call(texto, fin);
+    if (fin) _escuchando = false;
+  }
+
+  @override
+  Future<bool> inicializar() async => disponible;
+  @override
+  Future<List<String>> idiomas() async => locales;
+  @override
+  Future<void> escuchar({required String idioma, required void Function(String, bool) alTexto, Duration silencio = const Duration(seconds: 3)}) async {
+    idiomaUsado = idioma;
+    _cb = alTexto;
+    _escuchando = true;
+  }
+
+  @override
+  Future<void> detener() async {
+    detenciones++;
+    _escuchando = false;
+  }
+
+  @override
+  Future<void> cancelar() async {
+    cancelaciones++;
+    _escuchando = false;
+  }
+
+  @override
+  bool get escuchando => _escuchando;
+}
+
+/// Toca el micrófono y, si sale la explicación del permiso (primera vez), continúa.
+Future<void> tocarMicrofono(WidgetTester t) async {
+  await t.tap(find.byKey(const Key('microfono_chat')));
+  await t.pumpAndSettle();
+  if (find.text('Continuar').evaluate().isNotEmpty) {
+    await t.tap(find.text('Continuar'));
+    await t.pumpAndSettle();
+  }
 }
 
 Future<void> escribir(WidgetTester t, String texto) async {
@@ -245,6 +301,81 @@ void main() {
     final lista = t.getRect(find.byKey(const Key('lista_chat')));
     expect(inicio.top, greaterThanOrEqualTo(lista.top - 1), reason: 'el inicio de la respuesta debe quedar visible');
     expect(inicio.top, lessThan(lista.top + 80));
+  });
+
+  group('micrófono', () {
+    test('idioma: es_EC, luego es_419, luego es_ES', () {
+      expect(elegirIdioma(['en_US', 'es_ES', 'es_EC']), 'es_EC');
+      expect(elegirIdioma(['es_ES', 'es-419']), 'es-419');
+      expect(elegirIdioma(['en_US', 'es_ES']), 'es_ES');
+      expect(elegirIdioma(['es_MX']), 'es_MX');
+      expect(elegirIdioma(['en_US']), '');
+    });
+
+    testWidgets('primera vez explica el permiso; el texto parcial va al campo; no envía nada hasta que la persona envía', (t) async {
+      final voz = VozFalsa();
+      final s = await abrir(t, voz: voz);
+      await t.tap(find.byKey(const Key('microfono_chat')));
+      await t.pumpAndSettle();
+      expect(find.text('Dictar tu pregunta'), findsOneWidget);
+      await t.tap(find.text('Continuar'));
+      await t.pumpAndSettle();
+      expect(voz.idiomaUsado, 'es_EC');
+      expect(find.byKey(const Key('microfono_escuchando')), findsOneWidget);
+      voz.decir('qué es la');
+      await t.pump();
+      expect(find.text('qué es la'), findsOneWidget);
+      voz.decir('qué es la antracnosis', fin: true);
+      await t.pump();
+      expect(find.text('qué es la antracnosis'), findsOneWidget);
+      expect(s.peticiones, isEmpty, reason: 'los parciales nunca se envían; el envío automático está apagado');
+      await t.tap(find.byKey(const Key('microfono_chat')));
+      await t.pumpAndSettle();
+      expect(find.text('Dictar tu pregunta'), findsNothing, reason: 'la explicación solo sale la primera vez');
+    });
+
+    testWidgets('sin permiso o sin reconocedor: mensaje claro y el teclado sigue funcionando', (t) async {
+      final voz = VozFalsa()..disponible = false;
+      final s = await abrir(t, voz: voz);
+      await tocarMicrofono(t);
+      expect(find.textContaining('No pude usar el micrófono'), findsOneWidget);
+      ScaffoldMessenger.of(t.element(find.byType(Scaffold).first)).hideCurrentSnackBar();
+      await t.pumpAndSettle();
+      await escribir(t, 'hola');
+      await t.pumpAndSettle();
+      expect(s.peticiones.single['mensaje'], 'hola');
+    });
+
+    testWidgets('envío automático encendido: una sola petición al terminar de hablar', (t) async {
+      final voz = VozFalsa();
+      final s = await abrir(t, voz: voz, envioAutomatico: true);
+      await tocarMicrofono(t);
+      voz.decir('cómo están');
+      await t.pump();
+      voz.decir('cómo están los sensores', fin: true);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50));
+      await t.pumpAndSettle();
+      expect(s.peticiones.length, 1);
+      expect(s.peticiones.single['mensaje'], 'cómo están los sensores');
+    });
+
+    testWidgets('no queda escuchando al salir de la pantalla ni al pasar a segundo plano', (t) async {
+      final voz = VozFalsa();
+      await abrir(t, voz: voz);
+      await tocarMicrofono(t);
+      expect(voz.escuchando, isTrue);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await t.pump();
+      expect(voz.escuchando, isFalse);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.tap(find.byKey(const Key('microfono_chat')));
+      await t.pumpAndSettle();
+      expect(voz.escuchando, isTrue);
+      await t.pumpWidget(const MaterialApp(home: SizedBox()));
+      expect(voz.escuchando, isFalse);
+      expect(voz.cancelaciones, greaterThanOrEqualTo(2));
+    });
   });
 
   testWidgets('el selector de lote es opcional y se envía como lote_id', (t) async {

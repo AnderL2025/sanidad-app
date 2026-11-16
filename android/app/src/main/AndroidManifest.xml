@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Micrófono del chat de Anona (dictar la pregunta con el reconocedor de voz del propio Android). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <application
         android:label="sanidad_uleam"
         android:name="${applicationName}"
@@ -38,6 +40,10 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- Android 11+: para encontrar el reconocedor de voz del teléfono (speech_to_text). -->
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

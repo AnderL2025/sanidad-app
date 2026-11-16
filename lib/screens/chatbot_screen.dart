@@ -8,22 +8,102 @@ import 'registrar_afectacion_screen.dart';
 import '../services/api_client.dart';
 import '../services/chatbot_service.dart';
 import '../services/sanidad_service.dart';
+import '../services/voz_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_theme.dart';
 import '../widgets/anona_mascota.dart';
 
 /// Chat con Anona, la asistente fitosanitaria del backend de Sanidad. Requiere conexión (no se guarda ni se encola nada).
 class ChatbotScreen extends StatefulWidget {
-  const ChatbotScreen({super.key, this.servicio, this.cargarLotes});
+  const ChatbotScreen({super.key, this.servicio, this.cargarLotes, this.reconocedor, this.envioAutomatico});
 
-  /// Para pruebas: servicio y carga de lotes inyectables.
+  /// Para pruebas: servicio, carga de lotes y reconocedor de voz inyectables.
   final ChatbotService? servicio;
   final Future<List<Lote>> Function()? cargarLotes;
+  final ReconocedorVoz? reconocedor;
+  /// Para pruebas: fija el ajuste «enviar al terminar de hablar» (si es null, se lee de las preferencias).
+  final bool? envioAutomatico;
 
   @override
   State<ChatbotScreen> createState() => _ChatbotScreenState();
 }
 
-class _ChatbotScreenState extends State<ChatbotScreen> {
+class _ChatbotScreenState extends State<ChatbotScreen> with WidgetsBindingObserver {
+  // ── Micrófono ── Una sola petición al servidor al terminar (los parciales solo se muestran en el campo).
+  late final ReconocedorVoz _voz = widget.reconocedor ?? ReconocedorAndroid();
+  bool _escuchandoVoz = false;
+  bool _envioAutomatico = false; // ajuste: enviar al terminar de hablar (apagado por defecto)
+  static const _prefExplicado = 'chat_voz_explicado';
+  static const _prefAuto = 'chat_voz_envio_automatico';
+
+  Future<void> _alternarMicrofono() async {
+    if (_escuchandoVoz) return _pararVoz(detener: true);
+    final mensajero = ScaffoldMessenger.of(context);
+    final prefs = await SharedPreferences.getInstance();
+    if (!(prefs.getBool(_prefExplicado) ?? false)) {
+      if (!mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Dictar tu pregunta'),
+          content: const Text(
+            'Para escucharte, Anona usa el micrófono y el reconocedor de voz de tu teléfono. El audio no se guarda; solo se escribe el texto en la caja para que lo revises. Según el teléfono, puede necesitar Internet.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Ahora no')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Continuar')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      await prefs.setBool(_prefExplicado, true);
+    }
+    final listo = await _voz.inicializar();
+    if (!mounted) return;
+    if (!listo) {
+      mensajero.showSnackBar(const SnackBar(content: Text('No pude usar el micrófono (sin permiso o sin reconocedor de voz en el teléfono). Puedes escribir tu pregunta.')));
+      return;
+    }
+    final idioma = elegirIdioma(await _voz.idiomas());
+    if (!mounted) return;
+    setState(() => _escuchandoVoz = true);
+    await _voz.escuchar(
+      idioma: idioma,
+      silencio: const Duration(seconds: 3),
+      alTexto: (t, esFinal) {
+        if (!mounted) return;
+        setState(() {
+          _texto.text = t;
+          _texto.selection = TextSelection.collapsed(offset: t.length);
+          if (esFinal) _escuchandoVoz = false;
+        });
+        if (esFinal && _envioAutomatico && t.trim().isNotEmpty) _enviar(t);
+      },
+    );
+  }
+
+  /// Deja de escuchar (al tocar otra vez, al salir de la pantalla o al pasar a segundo plano).
+  Future<void> _pararVoz({bool detener = false}) async {
+    if (!_escuchandoVoz && !_voz.escuchando) return;
+    if (mounted) setState(() => _escuchandoVoz = false);
+    await (detener ? _voz.detener() : _voz.cancelar());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _pararVoz();
+  }
+
+  Future<void> _cargarAjustesVoz() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) setState(() => _envioAutomatico = widget.envioAutomatico ?? prefs.getBool(_prefAuto) ?? false);
+  }
+
+  Future<void> _cambiarEnvioAutomatico(bool v) async {
+    setState(() => _envioAutomatico = v);
+    await (await SharedPreferences.getInstance()).setBool(_prefAuto, v);
+  }
+
   late final ChatbotService _servicio = widget.servicio ?? ChatbotService();
   final _texto = TextEditingController();
   final _scroll = ScrollController();
@@ -44,6 +124,8 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _cargarAjustesVoz();
     _cargarSugerencias();
     (widget.cargarLotes ?? () => SanidadService().obtenerLotes())()
         .then((l) {
@@ -67,6 +149,9 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // Nunca queda el micrófono escuchando al salir de la pantalla.
+    if (_escuchandoVoz || _voz.escuchando) _voz.cancelar();
     _texto.dispose();
     _scroll.dispose();
     super.dispose();
@@ -145,6 +230,18 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        actions: [
+          PopupMenuButton<String>(
+            key: const Key('ajustes_chat'),
+            tooltip: 'Ajustes del chat',
+            itemBuilder: (_) => [
+              CheckedPopupMenuItem<String>(value: 'auto', checked: _envioAutomatico, child: const Text('Enviar al terminar de hablar')),
+            ],
+            onSelected: (v) {
+              if (v == 'auto') _cambiarEnvioAutomatico(!_envioAutomatico);
+            },
+          ),
+        ],
         titleSpacing: 0,
         title: const Row(
           children: [
@@ -401,6 +498,22 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
               onSubmitted: _enviar,
               decoration: const InputDecoration(hintText: 'Escribe tu pregunta…', counterText: '', isDense: true),
             ),
+          ),
+          // Micrófono: animación sutil mientras escucha (sin animación si el sistema pide reducirlas).
+          IconButton(
+            key: const Key('microfono_chat'),
+            tooltip: _escuchandoVoz ? 'Dejar de escuchar' : 'Dictar la pregunta',
+            onPressed: _escribiendo ? null : _alternarMicrofono,
+            icon: _escuchandoVoz && !MediaQuery.of(context).disableAnimations
+                ? TweenAnimationBuilder<double>(
+                    key: const Key('microfono_escuchando'),
+                    tween: Tween(begin: 0.9, end: 1.15),
+                    duration: const Duration(milliseconds: 700),
+                    curve: Curves.easeInOut,
+                    builder: (_, s, child) => Transform.scale(scale: s, child: child),
+                    child: const Icon(Icons.mic, color: Colors.red),
+                  )
+                : Icon(_escuchandoVoz ? Icons.mic : Icons.mic_none, key: _escuchandoVoz ? const Key('microfono_escuchando') : null, color: _escuchandoVoz ? Colors.red : AppColors.primary),
           ),
           IconButton(
             key: const Key('enviar_chat'),
