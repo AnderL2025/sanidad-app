@@ -42,6 +42,7 @@ class ServidorChat {
   final peticiones = <Map<String, dynamic>>[];
   Completer<void>? retener; // para ver el indicador de escritura
   bool sinRed = false;
+  int fallasDeRed = 0; // las próximas N peticiones fallan por red (para probar el reintento automático)
   http.Response Function(Map<String, dynamic> cuerpo) responder = (c) => _json(respuesta('Respuesta a: ${c['mensaje']}'));
 
   /// Sugerencias de la portada (GET /chatbot/sugerencias); null = el servidor falla y la app usa las fijas.
@@ -55,6 +56,10 @@ class ServidorChat {
 
   late final cliente = MockClient((r) async {
     if (sinRed) throw http.ClientException('sin conexión');
+    if (fallasDeRed > 0 && r.method == 'POST') {
+      fallasDeRed--;
+      throw http.ClientException('sin conexión');
+    }
     if (r.method == 'GET' && r.url.path == '/api/v1/chatbot/sugerencias') {
       pedidasSugerencias.add(r.url.query);
       if (sugerenciasInicio == null) return http.Response('error', 500);
@@ -325,6 +330,45 @@ void main() {
     expect(s.peticiones.single['mensaje'], '¿Qué labores tengo pendientes?');
   });
 
+  testWidgets('un error de red se reintenta solo una vez', (t) async {
+    final s = await abrir(t);
+    s.fallasDeRed = 1;
+    await escribir(t, 'hola');
+    await t.pump();
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    expect(find.text('Respuesta a: hola'), findsOneWidget);
+    expect(find.byKey(const Key('error_chat')), findsNothing);
+  });
+
+  testWidgets('a los 20 s ofrece reintentar; la respuesta vieja se descarta', (t) async {
+    final s = await abrir(t);
+    final vieja = s.retener = Completer<void>();
+    await escribir(t, 'hola');
+    await t.pump(const Duration(seconds: 21));
+    expect(find.byKey(const Key('aviso_lento')), findsOneWidget);
+    s.retener = null;
+    await t.tap(find.text('Reintentar'));
+    await t.pumpAndSettle();
+    vieja.complete(); // llega tarde: se descarta
+    await t.pumpAndSettle();
+    expect(s.peticiones.length, 2);
+    expect(find.text('Respuesta a: hola'), findsOneWidget); // una sola respuesta, no dos
+  });
+
+  testWidgets('doble toque en enviar: una sola petición', (t) async {
+    final s = await abrir(t);
+    s.retener = Completer<void>();
+    await t.enterText(find.byKey(const Key('entrada_chat')), 'hola');
+    await t.tap(find.byKey(const Key('enviar_chat')));
+    await t.tap(find.byKey(const Key('enviar_chat')), warnIfMissed: false);
+    await t.pump();
+    s.retener!.complete();
+    s.retener = null;
+    await t.pumpAndSettle();
+    expect(s.peticiones.length, 1);
+  });
+
   group('micrófono', () {
     test('idioma: es_EC, luego es_419, luego es_ES', () {
       expect(elegirIdioma(['en_US', 'es_ES', 'es_EC']), 'es_EC');
@@ -429,6 +473,8 @@ void main() {
     final s = await abrir(t);
     s.sinRed = true;
     await escribir(t, '¿Qué es la fumagina?');
+    await t.pump();
+    await t.pump(const Duration(seconds: 2)); // el reintento automático (1 s) también falla
     await t.pumpAndSettle();
     expect(find.byKey(const Key('error_chat')), findsOneWidget);
     expect(find.textContaining('necesita conexión'), findsOneWidget);

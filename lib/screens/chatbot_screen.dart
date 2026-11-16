@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../config/asistente.dart';
@@ -190,6 +191,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with WidgetsBindingObserv
     WidgetsBinding.instance.removeObserver(this);
     // Nunca queda el micrófono escuchando al salir de la pantalla.
     if (_escuchandoVoz || _voz.escuchando) _voz.cancelar();
+    _relojLento?.cancel();
     _texto.dispose();
     _scroll.dispose();
     super.dispose();
@@ -219,8 +221,25 @@ class _ChatbotScreenState extends State<ChatbotScreen> with WidgetsBindingObserv
     }
   }
 
+  /// Turno de la petición en curso: si la persona reintenta, la respuesta vieja que llegue tarde se descarta.
+  int _turno = 0;
+  bool _lento = false; // pasaron 20 s sin respuesta: se ofrece reintentar
+  Timer? _relojLento;
+  static const esperaLenta = Duration(seconds: 20);
+
+  /// Una petición con UN reintento automático si falla la red (Fase 6 del consolidado).
+  Future<RespuestaChat> _preguntarConReintento(String m, List<MensajeChat> historial) async {
+    try {
+      return await _servicio.preguntar(m, historial: historial, loteId: _loteId);
+    } on SinConexionChat {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      return _servicio.preguntar(m, historial: historial, loteId: _loteId);
+    }
+  }
+
   Future<void> _enviar(String mensaje) async {
     final m = mensaje.trim();
+    // Sin envíos duplicados: mientras hay una pregunta en curso no se manda otra (doble toque, Enter repetido).
     if (m.isEmpty || _escribiendo) return;
     final historial = List<MensajeChat>.from(_mensajes);
     setState(() {
@@ -231,23 +250,46 @@ class _ChatbotScreenState extends State<ChatbotScreen> with WidgetsBindingObserv
       _texto.clear();
     });
     _bajar();
+    await _pedir(m, historial);
+  }
+
+  Future<void> _pedir(String m, List<MensajeChat> historial) async {
+    final mio = ++_turno;
+    _relojLento?.cancel();
+    setState(() => _lento = false);
+    _relojLento = Timer(esperaLenta, () {
+      if (mounted && mio == _turno && _escribiendo) setState(() => _lento = true);
+    });
     try {
-      final r = await _servicio.preguntar(m, historial: historial, loteId: _loteId);
-      if (!mounted) return;
+      final r = await _preguntarConReintento(m, historial);
+      if (!mounted || mio != _turno) return;
       setState(() => _mensajes.add(MensajeChat.asistente(r)));
       _mostrarInicioRespuesta();
       return;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || mio != _turno) return;
       setState(() {
         _mensajes.removeLast(); // no queda "enviado" algo que no llegó
         _pendiente = m;
         _error = e is SinConexionChat ? e.toString() : textoError(e);
       });
     } finally {
-      if (mounted) setState(() => _escribiendo = false);
+      if (mounted && mio == _turno) {
+        _relojLento?.cancel();
+        setState(() {
+          _escribiendo = false;
+          _lento = false;
+        });
+      }
     }
     _bajar();
+  }
+
+  /// «Reintentar» tras 20 s: vuelve a pedir la misma pregunta (la respuesta anterior, si llega, se ignora).
+  void _reintentarLento() {
+    final ultima = _mensajes.lastWhere((x) => x.deUsuario);
+    final historial = _mensajes.sublist(0, _mensajes.lastIndexOf(ultima));
+    _pedir(ultima.texto, historial);
   }
 
   void _bajar() => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -314,7 +356,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with WidgetsBindingObserv
                       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
                       itemCount: _mensajes.length + (_escribiendo ? 1 : 0),
                       itemBuilder: (_, i) => i == _mensajes.length
-                          ? const _Escribiendo()
+                          ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const _Escribiendo(), if (_lento) _avisoLento()])
                           : KeyedSubtree(
                               key: i == _mensajes.length - 1 && !_mensajes[i].deUsuario ? _claveUltima : null,
                               child: _burbuja(_mensajes[i], i == _mensajes.length - 1),
@@ -501,6 +543,19 @@ class _ChatbotScreenState extends State<ChatbotScreen> with WidgetsBindingObserv
       ),
     );
   }
+
+  /// Tras 20 s sin respuesta: aviso y opción de reintentar.
+  Widget _avisoLento() => Padding(
+    key: const Key('aviso_lento'),
+    padding: const EdgeInsets.only(left: 8, bottom: 8),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text('Está tardando más de lo normal.', style: TextStyle(color: AppColors.textMuted)),
+        TextButton(onPressed: _reintentarLento, child: const Text('Reintentar')),
+      ],
+    ),
+  );
 
   Widget _barraError() => Container(
     key: const Key('error_chat'),
