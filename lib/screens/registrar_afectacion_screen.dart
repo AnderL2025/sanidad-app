@@ -1,3 +1,4 @@
+import '../config/sanidad_config.dart';
 import '../utils/planta.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dialogo_eliminar.dart';
@@ -66,7 +67,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
     final resultado = await showDatePicker(
       context: context,
       initialDate: _fechaDeteccion.isAfter(hoy) ? hoy : _fechaDeteccion,
-      firstDate: DateTime(hoy.year - 1),
+      firstDate: hoy.subtract(const Duration(days: SanidadConfig.diasAtrasMaximo)),
       lastDate: hoy, // El backend rechaza fechas futuras.
     );
     if (resultado != null) setState(() => _fechaDeteccion = resultado);

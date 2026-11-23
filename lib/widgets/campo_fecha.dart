@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/sanidad_config.dart';
 import '../utils/fecha.dart';
 
 /// Elige un día entre [desde] y hoy (hora de Ecuador): el servidor rechaza fechas futuras
@@ -12,7 +13,8 @@ class CampoFecha extends StatelessWidget {
 
   Future<void> _elegir(BuildContext context) async {
     final hoy = hoyEcuador();
-    var primera = desde ?? DateTime(hoy.year - 1);
+    final limite = hoy.subtract(const Duration(days: SanidadConfig.diasAtrasMaximo));
+    var primera = desde == null || desde!.isBefore(limite) ? limite : desde!;
     if (primera.isAfter(hoy)) primera = hoy;
     final r = await showDatePicker(
       context: context,
