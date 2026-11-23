@@ -289,6 +289,15 @@ void main() {
       expect((await cola12()).any((x) => x.conError), isFalse);
     });
 
+    test('un 429 (límite de escrituras) detiene el envío sin marcar error', () async {
+      await tratar(enServidor(4));
+      srv.conRed = true;
+      srv.rechazo = (_) => http.Response('{"message":"Demasiadas peticiones seguidas"}', 429);
+      final r = await cola.sincronizar();
+      expect(r.sinConexion, isTrue);
+      expect((await cola12()).any((x) => x.conError), isFalse);
+    });
+
     test('descartar se lleva lo que depende de ese evento y nada más', () async {
       await detectar();
       await detectar(planta: 20);
