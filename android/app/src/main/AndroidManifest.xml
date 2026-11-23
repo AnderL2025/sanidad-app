@@ -5,7 +5,11 @@
     <application
         android:label="sanidad_uleam"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true">
+        <!-- usesCleartextTraffic: los tres servidores (login, ERP y Sanidad) se llaman por http://IP:puerto en la red de la
+             granja; desde Android 9 el sistema bloquea HTTP sin cifrar si no se permite aquí. Si algún día todo va por
+             https, quitar esta línea. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
