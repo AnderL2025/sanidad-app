@@ -210,7 +210,7 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
             ]),
           ),
         SeccionInfo(
-          titulo: 'Hallazgos nuevos',
+          titulo: 'Nuevas afectaciones',
           icono: Icons.add_circle_outline,
           hijo: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(
@@ -222,7 +222,7 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
             OutlinedButton.icon(
               onPressed: d.plantas.isEmpty ? null : () => _registrarHallazgo(d),
               icon: const Icon(Icons.add),
-              label: const Text('Registrar hallazgo'),
+              label: const Text('Registrar afectación'), // mismo nombre que en la portada y en Anona
             ),
           ]),
         ),

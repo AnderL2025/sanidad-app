@@ -152,6 +152,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         label: _obscurePassword ? 'Mostrar contraseña' : 'Ocultar contraseña',
                         button: true,
                         child: IconButton(
+                          // Etiqueta para el lector de pantalla (antes el botón se anunciaba sin nombre).
+                          tooltip: _obscurePassword ? 'Mostrar contraseña' : 'Ocultar contraseña',
                           icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
                           onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                         ),
@@ -184,7 +186,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 20),
                   TextButton(
-                    onPressed: () {},
+                    // Antes no hacía nada al tocarlo. La clave la restablece el administrador del sistema de login.
+                    onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content: Text('Pide a tu docente o al administrador del sistema que restablezca tu contraseña.'),
+                    )),
                     child: const Text('¿Olvidaste tu contraseña?'),
                   ),
                   const SizedBox(height: 40),
@@ -193,7 +198,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   Text('Granja Experimental El Carmen · ULEAM',
                       style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                   Text('En desarrollo',
-                      style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+                      style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
                 ],
               ),
             ),

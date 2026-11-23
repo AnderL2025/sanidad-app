@@ -7,7 +7,7 @@ class FuenteChat {
   factory FuenteChat.fromJson(Map<String, dynamic> j) => FuenteChat(tipo: (j['tipo'] ?? 'datos').toString(), titulo: (j['titulo'] ?? '').toString());
 }
 
-/// «Registrar detección» que propone Anona tras un hallazgo nuevo (lote y, si se sabe, planta).
+/// «Registrar afectación» que propone Anona tras un hallazgo nuevo (lote y, si se sabe, planta).
 class AccionRegistrar {
   final int loteId;
   final String? codigoPlanta;

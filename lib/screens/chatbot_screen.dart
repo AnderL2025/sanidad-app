@@ -530,7 +530,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with WidgetsBindingObserv
                       if (r.registrar != null)
                         OutlinedButton.icon(
                           icon: const Icon(Icons.edit_note, size: 16),
-                          label: const Text('Registrar detección'),
+                          label: const Text('Registrar afectación'), // mismo nombre que en la portada
                           onPressed: () => _abrirRegistro(r.registrar!),
                         ),
                     ],
@@ -611,6 +611,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with WidgetsBindingObserv
           ),
           IconButton(
             key: const Key('enviar_chat'),
+            tooltip: 'Enviar pregunta', // el lector de pantalla lo anunciaba sin nombre
             icon: const Icon(Icons.send),
             color: AppColors.primary,
             onPressed: _escribiendo ? null : () => _enviar(_texto.text),

@@ -85,6 +85,8 @@ ThemeData buildAppTheme() {
     chipTheme: ChipThemeData(
       backgroundColor: AppColors.surfaceTonal,
       selectedColor: AppColors.secondary,
+      // Texto de los chips en verde oscuro: sobre el verde claro seleccionado el tono por defecto no llegaba a 4,5:1.
+      labelStyle: const TextStyle(color: AppColors.primary),
       shape: shape,
     ),
   );

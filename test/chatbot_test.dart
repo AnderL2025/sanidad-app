@@ -232,7 +232,7 @@ void main() {
     expect(s.peticiones.last['mensaje'], larga);
   });
 
-  testWidgets('hallazgo nuevo: muestra «Copiar reporte» y «Registrar detección»; copiar avisa', (t) async {
+  testWidgets('hallazgo nuevo: muestra «Copiar reporte» y «Registrar afectación»; copiar avisa', (t) async {
     final s = await abrir(t);
     s.responder = (c) => _json({
           ...respuesta('Lo más parecido que tengo registrado es…'),
@@ -244,7 +244,7 @@ void main() {
     await escribir(t, 'Encontré un bicho que no conozco');
     await t.pumpAndSettle();
     expect(find.text('Copiar reporte'), findsOneWidget);
-    expect(find.text('Registrar detección'), findsOneWidget);
+    expect(find.text('Registrar afectación'), findsOneWidget);
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
     await t.tap(find.text('Copiar reporte'));
     await t.pumpAndSettle();

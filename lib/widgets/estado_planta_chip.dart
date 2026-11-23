@@ -13,7 +13,7 @@ class EstadoPlantaChip extends StatelessWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(estado.icono, size: 13, color: estado.color),
           const SizedBox(width: 4),
-          Text(estado.etiqueta, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: estado.color)),
+          Flexible(child: Text(estado.etiqueta, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: estado.color))),
         ]),
       );
 }

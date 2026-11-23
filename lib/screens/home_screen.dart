@@ -157,9 +157,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: _abrirPerfil,
-                child: CircleAvatar(
+                // Zona tocable de 48 × 48 (recomendación de accesibilidad); el círculo sigue siendo de 40.
+                child: Container(
+                  width: 48,
+                  height: 48,
+                  alignment: Alignment.center,
+                  child: CircleAvatar(
                   backgroundColor: Colors.white,
                   child: Text(_usuario?.iniciales ?? '', style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold)),
+                ),
                 ),
               ),
             ),

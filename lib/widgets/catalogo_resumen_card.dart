@@ -44,12 +44,13 @@ class _CatalogoResumenCardState extends State<CatalogoResumenCard> {
     return Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(color: Colors.white.withOpacity(0.12), borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
         child: Column(children: [
           Icon(icono, color: Colors.white70, size: 16),
           const SizedBox(height: 4),
           Text(valor, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
-          Text(etiqueta, style: const TextStyle(color: Colors.white70, fontSize: 10.5)),
+          // FittedBox: «Tratamientos» cabe en un tercio del ancho aunque la letra del sistema sea grande.
+          FittedBox(fit: BoxFit.scaleDown, child: Text(etiqueta, style: const TextStyle(color: Colors.white70, fontSize: 10.5))),
         ]),
       ),
     );
@@ -76,11 +77,14 @@ class _CatalogoResumenCardState extends State<CatalogoResumenCard> {
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              const Text('BASE DE CONOCIMIENTOS',
-                  style: TextStyle(color: Colors.white70, fontSize: 10.5, letterSpacing: 1.1, fontWeight: FontWeight.w600)),
+              const Flexible(
+                child: Text('BASE DE CONOCIMIENTOS',
+                    style: TextStyle(color: Colors.white70, fontSize: 10.5, letterSpacing: 1.1, fontWeight: FontWeight.w600)),
+              ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: Colors.white.withOpacity(0.15), borderRadius: BorderRadius.circular(20)),
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(20)),
                 child: Text(total == null ? '– registros' : '$total registros',
                     style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600)),
               ),

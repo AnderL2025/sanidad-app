@@ -254,7 +254,7 @@ class _DatosPlanta extends StatelessWidget {
         const SizedBox(height: 8),
         Row(children: [
           const SizedBox(width: 120, child: Text('Estado', style: TextStyle(fontSize: 13, color: AppColors.textMuted))),
-          EstadoPlantaChip(estado),
+          Flexible(child: EstadoPlantaChip(estado)),
         ]),
       ]),
     );

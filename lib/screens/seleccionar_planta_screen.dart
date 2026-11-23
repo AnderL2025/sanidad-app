@@ -119,7 +119,7 @@ class _SeleccionarPlantaScreenState extends State<SeleccionarPlantaScreen> {
                               physics: const AlwaysScrollableScrollPhysics(),
                               padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
                               itemCount: visibles.length,
-                              separatorBuilder: (_, __) => const SizedBox(height: 10),
+                              separatorBuilder: (_, _) => const SizedBox(height: 10),
                               itemBuilder: (_, i) => _TarjetaPlanta(
                                 planta: visibles[i],
                                 onTap: () => Navigator.push(
@@ -187,7 +187,7 @@ class _TarjetaPlanta extends StatelessWidget {
                     ],
                   ),
                 ),
-                EstadoPlantaChip(estado),
+                Flexible(child: EstadoPlantaChip(estado)),
               ]),
               const SizedBox(height: 10),
               Row(children: [
@@ -201,11 +201,12 @@ class _TarjetaPlanta extends StatelessWidget {
                     style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                   ),
                 ),
-                TextButton(
+                // Flexible: con la letra al 200 % el botón ocupaba 380 px y desbordaba la fila.
+                Flexible(child: TextButton(
                     onPressed: onHistorial,
-                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
-                    child: const Text('Ver historial'),
-                  ),
+                    style: TextButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 8)),
+                    child: const Text('Ver historial', textAlign: TextAlign.center),
+                  )),
               ]),
               const SizedBox(height: 4),
               SizedBox(
