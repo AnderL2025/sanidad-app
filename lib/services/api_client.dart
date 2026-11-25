@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show MediaType;
 import '../config/api_config.dart';
 import 'almacenamiento_local.dart';
 import 'auth_service.dart';
@@ -184,6 +185,30 @@ class ApiClient {
     final res = await _enviar('PATCH', path, (h) => _http.patch(Uri.parse('$baseUrl$path'), headers: h, body: jsonEncode(body)), conContentType: true);
     return _handle(res);
   }
+
+  Future<dynamic> delete(String path) async {
+    final res = await _enviar('DELETE', path, (h) => _http.delete(Uri.parse('$baseUrl$path'), headers: h));
+    return _handle(res);
+  }
+
+  /// Sube un archivo JPEG (multipart/form-data) y devuelve la respuesta tal cual, para que quien llama decida según el
+  /// código (las fotos de evidencia tratan distinto un 404, un 409 o un 429). La petición se arma de nuevo en cada
+  /// intento: ante un 401 se renueva la sesión y se repite una sola vez, como en el resto de la app.
+  Future<http.Response> subirArchivo(String path, {required Map<String, String> campos, required String campoArchivo, required String rutaArchivo}) =>
+      _enviar('POST', path, (h) async {
+        final req = http.MultipartRequest('POST', Uri.parse('$baseUrl$path'))
+          ..headers.addAll(h)
+          ..fields.addAll(campos)
+          ..files.add(await http.MultipartFile.fromPath(campoArchivo, rutaArchivo,
+              filename: '${campos['uuid'] ?? 'foto'}.jpg', contentType: MediaType('image', 'jpeg')));
+        return http.Response.fromStream(await _http.send(req));
+      }, espera: esperaArchivo);
+
+  /// Una foto de 300–500 KB con mala señal en el campo puede tardar.
+  static const Duration esperaArchivo = Duration(seconds: 60);
+
+  /// Dirección completa de una ruta que devuelve el ERP (p. ej. `/agronomia/evidencias/15/archivo`).
+  static Uri urlDelErp(String ruta) => Uri.parse(ApiConfig.erpBase).resolve(ruta);
 
   dynamic _handle(http.Response res) {
     final decoded = decodificar(res.body);

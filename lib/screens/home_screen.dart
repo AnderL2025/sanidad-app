@@ -17,6 +17,7 @@ import '../models/usuario_sesion.dart';
 import '../services/api_client.dart';
 import '../services/auth_service.dart';
 import '../services/cola_sincronizacion.dart';
+import '../services/fotos_evidencia.dart';
 import '../widgets/indicador_sincronizacion.dart';
 import 'perfil_screen.dart';
 
@@ -58,11 +59,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (mounted) setState(() => _usuario = u);
     });
     cambiosDeDatos.addListener(_recontarPendientes);
+    FotosEvidencia.instance.ultimoRechazo.addListener(_avisarFotoRechazada);
+  }
+
+  /// El ERP rechazó una foto (403, 409, 422…): se avisa en español; la foto queda en Sincronización con el motivo.
+  void _avisarFotoRechazada() {
+    final m = FotosEvidencia.instance.ultimoRechazo.value;
+    if (m == null || !mounted) return;
+    FotosEvidencia.instance.ultimoRechazo.value = null;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 8)));
+    _recontarPendientes();
   }
 
   @override
   void dispose() {
     cambiosDeDatos.removeListener(_recontarPendientes);
+    FotosEvidencia.instance.ultimoRechazo.removeListener(_avisarFotoRechazada);
     WidgetsBinding.instance.removeObserver(this);
     _revision?.cancel();
     sanidadSinConexion.removeListener(_alCambiarConexion);
@@ -94,17 +106,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     if (!volvio && _pendientes == 0) return;
     setState(() => _sinConexion = false);
-    await _sincronizar(reintentarErrores: false);
+    await _sincronizar(reintentarErrores: false, forzarFotos: volvio); // al volver la conexión, las fotos sin esperar
     if (volvio) await _precargar();
     avisarCambioDeDatos();
   }
 
-  Future<void> _sincronizar({bool reintentarErrores = true}) async {
+  Future<void> _sincronizar({bool reintentarErrores = true, bool? forzarFotos}) async {
     if (_sincronizando) return;
     _sincronizando = true;
     ResumenSync? r;
     try {
-      r = await _cola.sincronizar(reintentarErrores: reintentarErrores);
+      r = await _cola.sincronizar(reintentarErrores: reintentarErrores, forzarFotos: forzarFotos);
     } catch (e) {
       if (mounted && ApiClient.esErrorDeRed(e)) setState(() => _sinConexion = true);
     }

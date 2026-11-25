@@ -37,6 +37,7 @@ class TareaSanidad {
     this.fechaInicio,
     this.fechaFin,
     this.observacion,
+    this.fotosMinimas = 0,
   });
 
   final int id;
@@ -49,6 +50,7 @@ class TareaSanidad {
   final String? fechaInicio;
   final String? fechaFin;
   final String? observacion;
+  final int fotosMinimas; // v13: fotos de evidencia que pide cada evento de esta labor
 
   bool get esTratamiento => tipo.toUpperCase().contains('TRATAMIENTO');
   bool get abierta => estado == 'PENDIENTE' || estado == 'EN_PROCESO';
@@ -71,7 +73,8 @@ class TareaSanidad {
   static TareaSanidad? intentar(Map<dynamic, dynamic> j) {
     final id = _entero(j[CamposTarea.id]);
     final loteId = _idDeLote(j);
-    final tipo = _nombre(primerValor(j, CamposTarea.tipo));
+    final tipoCrudo = primerValor(j, CamposTarea.tipo);
+    final tipo = _nombre(tipoCrudo);
     if (id == null || loteId == null || tipo == null || tipo.isEmpty) {
       debugPrint('Tarea ignorada por datos incompletos (id: ${j[CamposTarea.id]}, lote: $loteId, tipo: $tipo)');
       return null;
@@ -111,6 +114,7 @@ class TareaSanidad {
       fechaInicio: j[CamposTarea.fechaInicio]?.toString(),
       fechaFin: j[CamposTarea.fechaFin]?.toString(),
       observacion: j[CamposTarea.observacion]?.toString(),
+      fotosMinimas: _entero(j[CamposTarea.fotosMinimas] ?? (tipoCrudo is Map ? tipoCrudo[CamposTarea.fotosMinimas] : null)) ?? 0,
     );
   }
 

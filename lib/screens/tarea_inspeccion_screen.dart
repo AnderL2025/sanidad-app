@@ -9,6 +9,7 @@ import '../models/tarea.dart';
 import '../services/api_client.dart';
 import '../services/cambios.dart';
 import '../services/erp_service.dart';
+import '../services/fotos_evidencia.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dialogo_eliminar.dart';
@@ -85,7 +86,7 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
     if (planta == null || !mounted) return;
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => RegistrarAfectacionScreen(lote: d.lote, planta: planta, tareaId: _t.id)),
+      MaterialPageRoute(builder: (_) => RegistrarAfectacionScreen(lote: d.lote, planta: planta, tareaId: _t.id, fotosMinimasLabor: _t.fotosMinimas)),
     );
     if (mounted) _recargar();
   }
@@ -146,6 +147,7 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
         await guardarEnCola(); // debe llegar después de lo que esta labor tiene en la cola
         return;
       }
+      await FotosEvidencia.instance.subir(forzar: true, tareaId: _t.id); // contrato: las fotos antes de finalizar
       await _erp.finalizarTarea(_t.id);
       avisarCambioDeDatos();
       if (!mounted) return;

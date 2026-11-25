@@ -14,6 +14,7 @@ import '../config/api_config.dart';
 import 'api_client.dart';
 import 'auth_service.dart';
 import 'cambios.dart';
+import 'fotos_evidencia.dart';
 
 /// Resultado de intentar registrar una afectación.
 enum ResultadoRegistro { enviado, guardadoLocal }
@@ -136,6 +137,7 @@ class SanidadService {
     required String codigoPlanta,
     TipoAfectacion tipo = TipoAfectacion.enfermedad,
     int? tareaId,
+    String? localId, // uuid del evento: el formulario ya dejó sus fotos en la cola con este valor
   }) async {
     final usuario = await AuthService.instance.obtenerUsuarioActual();
     if (usuario == null) {
@@ -143,7 +145,7 @@ class SanidadService {
     }
     final ahora = DateTime.now();
     final registro = RegistroPendiente(
-      localId: nuevoUuid(),
+      localId: localId ?? nuevoUuid(),
       usuarioId: usuario.id,
       loteId: loteId,
       plantaId: plantaId,
@@ -165,7 +167,8 @@ class SanidadService {
       return ResultadoRegistro.guardadoLocal;
     }
     try {
-      await enviarDeteccion(registro);
+      final eventoId = await enviarDeteccion(registro);
+      await FotosEvidencia.instance.eventoGuardado(registro.localId, eventoId); // sus fotos, en segundo plano
       return ResultadoRegistro.enviado;
     } catch (e) {
       if (!ApiClient.esReintentable(e)) rethrow;
@@ -174,7 +177,7 @@ class SanidadService {
     }
   }
 
-  /// Envía una detección y devuelve el id de la afectación creada.
+  /// Envía una detección y devuelve el id de la afectación creada (en la DETECCIÓN es también el id del evento).
   Future<int?> enviarDeteccion(RegistroPendiente r) async {
     var catalogoId = r.catalogoId;
     if (catalogoId == 0) {
@@ -192,8 +195,9 @@ class SanidadService {
       'fecha': _instante(r.fechaDeteccion),
       if (r.observacion.trim().isNotEmpty) 'observacion': r.observacion.trim(),
       if (_uuid.hasMatch(r.localId)) 'id_cliente': r.localId,
+      if (_uuid.hasMatch(r.localId)) 'uuid': r.localId, // v13: uuid del evento (el mismo valor)
     });
-    return res is Map ? (res['id'] as num?)?.toInt() : null;
+    return idDelEvento(res, uuid: r.localId, esDeteccion: true);
   }
 
   /// Los pendientes de versiones anteriores guardaban solo el día (YYYY-MM-DD): se envía a mediodía de Ecuador.
@@ -213,7 +217,8 @@ class SanidadService {
       ];
 
   /// Fila TRATAMIENTO de la bitácora. El gasto de stock va aparte, al ERP. [idCliente] evita duplicados al reintentar.
-  Future<void> registrarTratamiento({
+  /// Devuelve el id del evento (para sus fotos).
+  Future<int?> registrarTratamiento({
     required int afectacionId,
     required int tareaId,
     required int insumoId,
@@ -231,10 +236,11 @@ class SanidadService {
         'fecha': fecha,
         if (observacion.isNotEmpty) 'observacion': observacion,
         'id_cliente': idCliente,
-      });
+        'uuid': idCliente,
+      }).then((res) => idDelEvento(res, uuid: idCliente, esDeteccion: false));
 
-  /// Fila SEGUIMIENTO de la bitácora: resultado y, si cambió, la nueva severidad.
-  Future<void> registrarSeguimiento({
+  /// Fila SEGUIMIENTO de la bitácora: resultado y, si cambió, la nueva severidad. Devuelve el id del evento.
+  Future<int?> registrarSeguimiento({
     required int afectacionId,
     required int tareaId,
     required ResultadoSeguimiento resultado,
@@ -250,12 +256,19 @@ class SanidadService {
         'fecha': fecha,
         if (observacion.isNotEmpty) 'observacion': observacion,
         'id_cliente': idCliente,
-      });
+        'uuid': idCliente,
+      }).then((res) => idDelEvento(res, uuid: idCliente, esDeteccion: false));
 
+  /// Eventos por enviar más las fotos que siguen en el teléfono (por subir o rechazadas, que hay que revisar).
   Future<int> contarPendientes() async {
     final u = await AuthService.instance.obtenerUsuarioActual();
     if (u == null) return 0;
-    return AlmacenamientoLocal.instance.contarPendientes(u.id);
+    final eventos = await AlmacenamientoLocal.instance.contarPendientes(u.id);
+    var fotos = 0;
+    try {
+      fotos = await AlmacenamientoLocal.instance.contarFotos(u.id, soloPorSubir: false);
+    } catch (_) {}
+    return eventos + fotos;
   }
 
   /// Pendientes del usuario; con [tipo] solo los de enfermedades o los de plagas.
@@ -375,8 +388,8 @@ class SanidadService {
     ));
   }
 
-  /// Envía una reinspección guardada en la cola.
-  Future<void> enviarSeguimiento(RegistroPendiente r) {
+  /// Envía una reinspección guardada en la cola. Devuelve el id del evento.
+  Future<int?> enviarSeguimiento(RegistroPendiente r) {
     final c = r.carga!;
     return registrarSeguimiento(
       afectacionId: (c['afectacion_id'] as num).toInt(),

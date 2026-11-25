@@ -362,7 +362,9 @@ void main() {
       await t.enterText(find.byType(TextFormField), 'Manchas en hojas');
       await tocar(t, find.text('Guardar Registro'));
       expect(find.text('¿Guardar registro?'), findsOneWidget);
-      expect(find.text('Antracnosis · F3 · C4 · Severa'), findsOneWidget);
+      expect(find.textContaining('Antracnosis · F3 · C4 · Severa'), findsOneWidget);
+      // v13: toda detección pide al menos una foto de evidencia; sin ella se avisa en la misma confirmación.
+      expect(find.textContaining('pide 1 foto de evidencia y no tomaste ninguna'), findsOneWidget);
       await t.tap(find.text('Guardar'));
       await t.pump();
       await t.pumpAndSettle();

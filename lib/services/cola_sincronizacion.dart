@@ -3,6 +3,7 @@ import 'almacenamiento_local.dart';
 import 'api_client.dart';
 import 'auth_service.dart';
 import 'erp_service.dart';
+import 'fotos_evidencia.dart';
 import 'sanidad_service.dart';
 
 /// Resumen de una sincronización.
@@ -20,20 +21,26 @@ class ResumenSync {
 ///  - Dentro de una labor los pasos van en orden: si uno falla, los siguientes esperan.
 ///  - Reintentar es seguro: cada evento lleva su `id_cliente`, el gasto repetido corrige y
 ///    finalizar lo ya finalizado cuenta como hecho.
+///  - Fotos de evidencia (v13): al enviarse un evento, sus fotos reciben su id; antes de finalizar una labor se suben
+///    las fotos de esa labor, y al final las demás. Una foto que falla nunca detiene la cola: queda para después.
 class ColaSincronizacion {
-  ColaSincronizacion({SanidadService? sanidad, ErpService? erp})
+  ColaSincronizacion({SanidadService? sanidad, ErpService? erp, FotosEvidencia? fotos})
       : _sanidad = sanidad ?? SanidadService(),
-        _erp = erp ?? ErpService();
+        _erp = erp ?? ErpService(),
+        _fotosPropias = fotos;
 
   final SanidadService _sanidad;
   final ErpService _erp;
+  final FotosEvidencia? _fotosPropias;
+  FotosEvidencia get _fotos => _fotosPropias ?? FotosEvidencia.instance;
   AlmacenamientoLocal get _local => AlmacenamientoLocal.instance;
 
   static bool _enCurso = false;
 
   /// [reintentarErrores] en false salta lo que el servidor ya rechazó (envío automático);
-  /// lo reintenta "Sincronizar ahora".
-  Future<ResumenSync> sincronizar({bool reintentarErrores = true}) async {
+  /// lo reintenta "Sincronizar ahora". [forzarFotos] sube las fotos sin esperar su próximo intento (al volver la
+  /// conexión); por defecto lo hace "Sincronizar ahora".
+  Future<ResumenSync> sincronizar({bool reintentarErrores = true, bool? forzarFotos}) async {
     if (_enCurso) return const ResumenSync();
     _enCurso = true;
     try {
@@ -57,8 +64,9 @@ class ColaSincronizacion {
 
         await _local.marcarEstado(r.localId, EstadoCola.enviando);
         try {
-          final afectacionId = await _enviar(r);
+          final (afectacionId, eventoId) = await _enviar(r);
           await _local.completar(r.localId, afectacionId: afectacionId);
+          if (eventoId != null) await _asignarFotos(r.localId, eventoId);
           enviados++;
         } on ApiException catch (e) {
           // 429 (límite de escrituras del servidor): igual que sin conexión, se reintenta después sin marcar error.
@@ -79,6 +87,8 @@ class ColaSincronizacion {
           rechazados++;
         }
       }
+      // Las fotos van al ERP, que puede estar disponible aunque el backend de Sanidad no (y al revés).
+      await _fotos.subir(forzar: forzarFotos ?? reintentarErrores);
       return ResumenSync(enviados: enviados, rechazados: rechazados, pendientes: await _local.contarPendientes(u.id), sinConexion: sinConexion);
     } finally {
       _enCurso = false;
@@ -90,14 +100,21 @@ class ColaSincronizacion {
     if (r.tareaId != null) tareasDetenidas.add(r.tareaId!);
   }
 
-  /// Devuelve el id de la afectación cuando el evento es una detección.
-  Future<int?> _enviar(RegistroPendiente r) async {
+  Future<void> _asignarFotos(String eventoLocalId, int eventoId) async {
+    try {
+      await _local.asignarEventoAFotos(eventoLocalId, eventoId);
+    } catch (_) {} // las fotos nunca detienen la cola
+  }
+
+  /// Devuelve el id de la afectación (si el evento es una detección) y el id del evento (para sus fotos).
+  Future<(int?, int?)> _enviar(RegistroPendiente r) async {
     final c = r.carga ?? const <String, dynamic>{};
     switch (r.operacion) {
       case OperacionCola.deteccion:
-        return _sanidad.enviarDeteccion(r);
+        final id = await _sanidad.enviarDeteccion(r);
+        return (id, id);
       case OperacionCola.tratamiento:
-        await _sanidad.registrarTratamiento(
+        final ev = await _sanidad.registrarTratamiento(
           afectacionId: (c['afectacion_id'] as num).toInt(),
           tareaId: r.tareaId!,
           insumoId: (c['insumo_id'] as num).toInt(),
@@ -107,13 +124,16 @@ class ColaSincronizacion {
           observacion: r.observacion,
           idCliente: r.localId,
         );
+        return (null, ev);
       case OperacionCola.seguimiento:
-        await _sanidad.enviarSeguimiento(r);
+        return (null, await _sanidad.enviarSeguimiento(r));
       case OperacionCola.gastoInsumo:
         await _erp.registrarGasto(r.tareaId!, (c['insumo_id'] as num).toInt(), (c['cantidad_usada'] as num).toDouble());
       case OperacionCola.finalizarTarea:
+        // Contrato: primero el evento, después sus fotos y al final finalizar la labor.
+        await _fotos.subir(forzar: true, tareaId: r.tareaId);
         await _erp.finalizarTarea(r.tareaId!, fecha: c['fecha'] as String?);
     }
-    return null;
+    return (null, null);
   }
 }

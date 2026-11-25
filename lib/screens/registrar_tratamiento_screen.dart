@@ -13,6 +13,8 @@ import '../utils/validaciones.dart';
 import '../widgets/campo_fecha.dart';
 import '../widgets/dialogo_eliminar.dart';
 import '../widgets/error_reintentar.dart';
+import '../widgets/seccion_fotos.dart';
+import '../services/fotos_evidencia.dart';
 
 const _unidadesDosis = ['g/L', 'mL/L', 'g/planta', 'mL/planta', 'kg/ha', 'L/ha'];
 
@@ -40,6 +42,7 @@ class _RegistrarTratamientoScreenState extends State<RegistrarTratamientoScreen>
   final _gastoCtrl = TextEditingController();
   final _observacionCtrl = TextEditingController();
   late final _flujo = FlujoTratamiento(sanidad: _sanidad, erp: _erp);
+  final _fotos = FotosFormulario(); // esperan en la cola con el uuid del TRATAMIENTO (_flujo.idCliente)
   late Future<_Datos> _future = _cargar();
 
   AfectacionEnfermedad? _afectacion;
@@ -54,10 +57,14 @@ class _RegistrarTratamientoScreenState extends State<RegistrarTratamientoScreen>
     _dosisCtrl.dispose();
     _gastoCtrl.dispose();
     _observacionCtrl.dispose();
+    _fotos.dispose();
     super.dispose();
   }
 
   TareaSanidad get _t => widget.tarea;
+  int get _fotosMinimas => fotosMinimasDelEvento(esDeteccion: false, fotosMinimasDeLaLabor: _t.fotosMinimas);
+  // Si el tratamiento ya se había enviado antes, sus fotos no se pueden agregar desde aquí.
+  bool get _pideFotos => !_flujo.tratamientoListo;
 
   Future<_Datos> _cargar() async {
     final r = await Future.wait([_sanidad.afectacionesDelLote(_t.loteId), _erp.insumos()]);
@@ -96,6 +103,8 @@ class _RegistrarTratamientoScreenState extends State<RegistrarTratamientoScreen>
     }
     if (!_formKey.currentState!.validate()) return;
     final gasto = leerDecimal(_gastoCtrl.text)!;
+    if (_pideFotos && !await confirmarSinFotosSuficientes(context, tiene: _fotos.fotos.length, minimo: _fotosMinimas)) return;
+    if (!mounted) return;
     final seguro = await confirmarAccion(
       context,
       titulo: '¿Registrar tratamiento?',
@@ -128,6 +137,9 @@ class _RegistrarTratamientoScreenState extends State<RegistrarTratamientoScreen>
     }
 
     try {
+      if (_pideFotos) {
+        await _fotos.encolar(eventoLocalId: _flujo.idCliente, tareaId: _t.id, descripcion: 'Tratamiento · ${a.enfermedad ?? a.tipo.titulo} · ${etiquetaPlantaCorta(a.codigoPlanta)}');
+      }
       if (a.idLocal != null || sanidadSinConexion.value) {
         // La detección aún no llegó al servidor, o ya se sabe que no hay conexión: va a la cola.
         await guardarEnCola();
@@ -154,6 +166,7 @@ class _RegistrarTratamientoScreenState extends State<RegistrarTratamientoScreen>
         if (mounted) await avisarGuardado();
         return;
       }
+      if (!_flujo.tratamientoListo) await _fotos.devolver(); // el tratamiento no se guardó
       avisarCambioDeDatos();
       if (!mounted) return;
       final falta = !_flujo.tratamientoListo
@@ -301,6 +314,7 @@ class _RegistrarTratamientoScreenState extends State<RegistrarTratamientoScreen>
             maxLength: 1000,
             decoration: const InputDecoration(hintText: 'Condiciones de la aplicación, partes tratadas...', alignLabelWithHint: true),
           ),
+          if (_pideFotos) SeccionFotos(control: _fotos, minimo: _fotosMinimas, habilitado: !bloqueado, onError: (m) => setState(() => _error = m)),
           if (_error != null)
             Container(
               margin: const EdgeInsets.only(top: 8),

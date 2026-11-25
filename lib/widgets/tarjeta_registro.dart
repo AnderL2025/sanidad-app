@@ -7,6 +7,7 @@ import '../models/tipo_afectacion.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
 import 'linea_eventos.dart';
+import '../screens/fotos_evento_screen.dart';
 import 'nivel_badge.dart';
 
 /// Un registro del historial: puede venir del servidor o estar pendiente de enviar.
@@ -184,6 +185,26 @@ class TarjetaRegistro extends StatelessWidget {
                   ),
                 ],
                 LineaEventos(eventos: i.eventos),
+                if (!i.pendiente && i.afectacionId != null)
+                  Semantics(
+                    button: true,
+                    label: 'Ver las fotos de evidencia de ${i.enfermedad}',
+                    excludeSemantics: true,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 4)),
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => FotosEventoScreen(
+                            titulo: i.enfermedad,
+                            eventos: eventosConFotos(afectacionId: i.afectacionId!, fechaDeteccion: i.fecha, estadoDeteccion: i.estado, eventos: i.eventos),
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(Icons.photo_library_outlined, size: 18),
+                      label: const Text('Fotos de evidencia'),
+                    ),
+                  ),
                 if (i.errorPendiente != null) ...[
                   const SizedBox(height: 8),
                   Text('El servidor lo rechazó: ${i.errorPendiente}', style: const TextStyle(fontSize: 12, color: AppColors.danger)),

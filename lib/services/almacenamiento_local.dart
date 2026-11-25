@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/afectacion_enfermedad.dart';
+import '../models/foto_evidencia.dart';
 import '../models/registro_pendiente.dart';
 import '../models/tipo_afectacion.dart';
 
@@ -12,11 +13,29 @@ import '../models/tipo_afectacion.dart';
 ///  - `registros_enfermedad`: copia local de los registros del servidor, para consultar el
 ///    historial de plantas y lotes sin internet.
 ///  - `cache_get`: última respuesta de las demás consultas (lotes, plantas, catálogo…).
+///  - `fotos_pendientes` (v7): fotos de evidencia por subir al ERP, con el uuid del evento al que pertenecen.
 class AlmacenamientoLocal {
   AlmacenamientoLocal._();
   static final AlmacenamientoLocal instance = AlmacenamientoLocal._();
 
-  static const int versionBase = 6;
+  static const int versionBase = 7;
+
+  static const _sqlFotos = '''
+    CREATE TABLE IF NOT EXISTS fotos_pendientes (
+      uuid TEXT PRIMARY KEY,
+      usuario_id INTEGER NOT NULL,
+      ruta TEXT NOT NULL,
+      evento_local_id TEXT NOT NULL,
+      evento_id INTEGER,
+      tarea_id INTEGER,
+      tomada_en TEXT NOT NULL,
+      estado TEXT NOT NULL DEFAULT 'pendiente',
+      intentos INTEGER NOT NULL DEFAULT 0,
+      proximo_intento TEXT,
+      error TEXT,
+      descripcion TEXT NOT NULL DEFAULT '',
+      creado_en TEXT NOT NULL DEFAULT ''
+    )''';
 
   static const _kPendientesViejo = 'pendientes_afectaciones_v1'; // almacenamiento anterior
   static const _kPrefijoCacheViejo = 'cache_get_v1:';
@@ -78,6 +97,7 @@ class AlmacenamientoLocal {
         await db.execute('CREATE INDEX ix_reg_planta ON registros_enfermedad (planta_id)');
         await db.execute('CREATE INDEX ix_reg_lote ON registros_enfermedad (lote_id)');
         await db.execute('CREATE TABLE cache_get (ruta TEXT PRIMARY KEY, cuerpo TEXT NOT NULL, guardado_en TEXT)');
+        await db.execute(_sqlFotos);
       },
       // v1 → v2: se agrega el tipo (enfermedad/plaga). Lo ya guardado queda como ENFERMEDAD.
       onUpgrade: (db, anterior, _) async {
@@ -113,6 +133,8 @@ class AlmacenamientoLocal {
           await db.execute('ALTER TABLE registros_pendientes ADD COLUMN depende_de TEXT');
           await db.execute("UPDATE registros_pendientes SET estado = 'error' WHERE error IS NOT NULL");
         }
+        // v6 → v7: fotos de evidencia (v13 del ERP).
+        if (anterior < 7) await db.execute(_sqlFotos);
       },
     );
     _db = db;
@@ -277,6 +299,69 @@ class AlmacenamientoLocal {
     final ids = [localId, ...(await dependientesDe(localId)).map((d) => d.localId)];
     final db = await _base;
     await db.delete('registros_pendientes', where: 'local_id IN (${ids.map((_) => '?').join(',')})', whereArgs: ids);
+  }
+
+  // ---------- Fotos de evidencia por subir ----------
+
+  Future<void> agregarFotos(List<FotoPendiente> fotos) async {
+    final db = await _base;
+    final ahora = DateTime.now().toIso8601String();
+    await db.transaction((tx) async {
+      for (final f in fotos) {
+        await tx.insert('fotos_pendientes', {...f.aFila(), 'creado_en': ahora}, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+    });
+  }
+
+  /// Fotos del usuario, en el orden en que se tomaron. Con [eventoLocalId], solo las de ese evento.
+  Future<List<FotoPendiente>> fotosDe(int usuarioId, {String? eventoLocalId, int? eventoId}) async {
+    final db = await _base;
+    final filtros = ['usuario_id = ?', if (eventoLocalId != null) 'evento_local_id = ?', if (eventoId != null) 'evento_id = ?'];
+    final filas = await db.query('fotos_pendientes',
+        where: filtros.join(' AND '), whereArgs: [usuarioId, ?eventoLocalId, ?eventoId], orderBy: 'creado_en ASC, rowid ASC');
+    return filas.map(FotoPendiente.deFila).toList();
+  }
+
+  Future<FotoPendiente?> foto(String uuid) async {
+    final db = await _base;
+    final f = await db.query('fotos_pendientes', where: 'uuid = ?', whereArgs: [uuid]);
+    return f.isEmpty ? null : FotoPendiente.deFila(f.first);
+  }
+
+  /// El evento ya llegó al servidor: sus fotos pueden subirse con su id.
+  Future<void> asignarEventoAFotos(String eventoLocalId, int eventoId) async {
+    final db = await _base;
+    await db.update('fotos_pendientes', {'evento_id': eventoId, 'proximo_intento': null},
+        where: 'evento_local_id = ? AND estado <> ?', whereArgs: [eventoLocalId, EstadoFoto.rechazada]);
+  }
+
+  Future<void> actualizarFoto(String uuid, {required String estado, String? error, DateTime? proximoIntento, bool sumarIntento = false}) async {
+    final db = await _base;
+    await db.rawUpdate(
+      'UPDATE fotos_pendientes SET estado = ?, error = ?, proximo_intento = ?, intentos = intentos + ? WHERE uuid = ?',
+      [estado, error, proximoIntento?.toIso8601String(), sumarIntento ? 1 : 0, uuid],
+    );
+  }
+
+  Future<void> quitarFoto(String uuid) async {
+    final db = await _base;
+    await db.delete('fotos_pendientes', where: 'uuid = ?', whereArgs: [uuid]);
+  }
+
+  /// Lo que quedó "enviando" por un corte vuelve a la cola: reenviar el mismo uuid no duplica.
+  Future<void> reiniciarFotosEnviando(int usuarioId) async {
+    final db = await _base;
+    await db.update('fotos_pendientes', {'estado': EstadoFoto.pendiente},
+        where: 'usuario_id = ? AND estado = ?', whereArgs: [usuarioId, EstadoFoto.enviando]);
+  }
+
+  Future<int> contarFotos(int usuarioId, {bool soloPorSubir = true}) async {
+    final db = await _base;
+    return Sqflite.firstIntValue(await db.rawQuery(
+          'SELECT COUNT(*) FROM fotos_pendientes WHERE usuario_id = ?${soloPorSubir ? " AND estado <> 'rechazada'" : ''}',
+          [usuarioId],
+        )) ??
+        0;
   }
 
   // ---------- Copia local de los registros del servidor ----------

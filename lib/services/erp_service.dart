@@ -3,6 +3,7 @@ import '../models/insumo.dart';
 import '../models/tarea.dart';
 import '../models/tarea_campos.dart';
 import 'api_client.dart';
+import 'fotos_evidencia.dart';
 import 'sanidad_service.dart';
 
 /// Mensaje al no poder cargar las labores: un fallo del sistema de tareas no afecta a los registros.
@@ -68,8 +69,9 @@ class ErpService {
   }
 }
 
-/// Pasos de un tratamiento dentro de su tarea: TRATAMIENTO en la bitácora, gasto en el ERP y
-/// FINALIZADA. Si uno falla se reintenta desde ahí: lo que ya quedó hecho no se repite.
+/// Pasos de un tratamiento dentro de su tarea: TRATAMIENTO en la bitácora, sus fotos de evidencia, gasto en el ERP y
+/// FINALIZADA. Si uno falla se reintenta desde ahí: lo que ya quedó hecho no se repite. Una foto que no sube no detiene
+/// nada: queda en la cola del teléfono.
 class FlujoTratamiento {
   FlujoTratamiento({required this.sanidad, required this.erp, this.tratamientoListo = false});
 
@@ -90,7 +92,7 @@ class FlujoTratamiento {
     String observacion = '',
   }) async {
     if (!tratamientoListo) {
-      await sanidad.registrarTratamiento(
+      final eventoId = await sanidad.registrarTratamiento(
         afectacionId: afectacionId,
         tareaId: tareaId,
         insumoId: insumoId,
@@ -101,6 +103,8 @@ class FlujoTratamiento {
         idCliente: idCliente,
       );
       tratamientoListo = true;
+      // Contrato: el evento, después sus fotos y al final finalizar. Se espera un rato, nunca indefinidamente.
+      await FotosEvidencia.instance.eventoGuardado(idCliente, eventoId, esperar: true);
     }
     if (!gastoListo) {
       await erp.registrarGasto(tareaId, insumoId, cantidadUsada);

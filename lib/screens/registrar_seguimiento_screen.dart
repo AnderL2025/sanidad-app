@@ -10,6 +10,8 @@ import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
 import '../widgets/campo_fecha.dart';
 import '../widgets/dialogo_eliminar.dart';
+import '../widgets/seccion_fotos.dart';
+import '../services/fotos_evidencia.dart';
 
 /// Reinspección de una afectación: un SEGUIMIENTO con su resultado y, si cambió, la nueva severidad.
 /// CONTROLADA y DESCARTADA la cierran; DESCARTADA es una falsa alarma y no necesita tratamiento previo.
@@ -26,6 +28,7 @@ class _RegistrarSeguimientoScreenState extends State<RegistrarSeguimientoScreen>
   final _service = SanidadService();
   final _idCliente = SanidadService.nuevoUuid(); // reintentar este mismo envío no lo duplica
   final _observacionCtrl = TextEditingController();
+  final _fotos = FotosFormulario(); // sus fotos esperan en la cola con el uuid del evento (_idCliente)
 
   ResultadoSeguimiento? _resultado;
   Severidad? _severidad;
@@ -34,10 +37,12 @@ class _RegistrarSeguimientoScreenState extends State<RegistrarSeguimientoScreen>
   String? _error;
 
   AfectacionEnfermedad get _a => widget.afectacion;
+  int get _fotosMinimas => fotosMinimasDelEvento(esDeteccion: false, fotosMinimasDeLaLabor: widget.tarea.fotosMinimas);
 
   @override
   void dispose() {
     _observacionCtrl.dispose();
+    _fotos.dispose();
     super.dispose();
   }
 
@@ -58,6 +63,7 @@ class _RegistrarSeguimientoScreenState extends State<RegistrarSeguimientoScreen>
       );
       if (!seguro || !mounted) return;
     }
+    if (!await confirmarSinFotosSuficientes(context, tiene: _fotos.fotos.length, minimo: _fotosMinimas) || !mounted) return;
     setState(() {
       _enviando = true;
       _error = null;
@@ -73,18 +79,21 @@ class _RegistrarSeguimientoScreenState extends State<RegistrarSeguimientoScreen>
     }
 
     try {
+      await _fotos.encolar(eventoLocalId: _idCliente, tareaId: widget.tarea.id, descripcion: 'Reinspección · ${_a.enfermedad ?? _a.tipo.titulo} · ${etiquetaPlantaCorta(_a.codigoPlanta)}');
       if (_a.idLocal != null || sanidadSinConexion.value) {
         await guardarEnCola(); // la detección aún no llegó o ya se sabe que no hay conexión
         return;
       }
-      await _service.registrarSeguimiento(afectacionId: _a.registroId, tareaId: widget.tarea.id, resultado: r, severidad: _severidad, fecha: fecha, observacion: observacion, idCliente: _idCliente);
+      final eventoId = await _service.registrarSeguimiento(afectacionId: _a.registroId, tareaId: widget.tarea.id, resultado: r, severidad: _severidad, fecha: fecha, observacion: observacion, idCliente: _idCliente);
+      await FotosEvidencia.instance.eventoGuardado(_idCliente, eventoId); // las fotos suben en segundo plano
       avisarCambioDeDatos();
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (ApiClient.esReintentable(e)) {
         await guardarEnCola();
-      } else if (mounted) {
-        setState(() => _error = textoError(e));
+      } else {
+        await _fotos.devolver();
+        if (mounted) setState(() => _error = textoError(e));
       }
     } finally {
       if (mounted) setState(() => _enviando = false);
@@ -153,6 +162,7 @@ class _RegistrarSeguimientoScreenState extends State<RegistrarSeguimientoScreen>
             maxLength: 1000,
             decoration: const InputDecoration(hintText: 'Qué se observó en esta visita...', alignLabelWithHint: true),
           ),
+          SeccionFotos(control: _fotos, minimo: _fotosMinimas, habilitado: !_enviando, onError: (m) => setState(() => _error = m)),
           if (_error != null)
             Container(
               margin: const EdgeInsets.only(top: 8),

@@ -13,13 +13,16 @@ import '../models/tipo_afectacion.dart';
 import '../services/sanidad_service.dart';
 import '../services/api_client.dart';
 import '../widgets/estado_async.dart';
+import '../widgets/seccion_fotos.dart';
+import '../services/fotos_evidencia.dart';
 
 class RegistrarAfectacionScreen extends StatefulWidget {
   final Lote lote;
   final Planta planta;
   final TipoAfectacion tipoInicial;
   final int? tareaId; // tarea de inspección del ERP; null = hallazgo fuera de una tarea
-  const RegistrarAfectacionScreen({super.key, required this.lote, required this.planta, this.tipoInicial = TipoAfectacion.enfermedad, this.tareaId});
+  final int? fotosMinimasLabor; // fotos_minimas del tipo de la labor (v13); sin labor, la detección pide 1
+  const RegistrarAfectacionScreen({super.key, required this.lote, required this.planta, this.tipoInicial = TipoAfectacion.enfermedad, this.tareaId, this.fotosMinimasLabor});
 
   @override
   State<RegistrarAfectacionScreen> createState() => _RegistrarAfectacionScreenState();
@@ -29,8 +32,12 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
   final _formKey = GlobalKey<FormState>();
   final _service = SanidadService();
   final _observacionCtrl = TextEditingController();
+  final _fotos = FotosFormulario();
+  final _localId = SanidadService.nuevoUuid(); // uuid del evento: sus fotos esperan con este valor
 
   late TipoAfectacion _tipo = widget.tipoInicial;
+
+  int get _fotosMinimas => fotosMinimasDelEvento(esDeteccion: true, fotosMinimasDeLaLabor: widget.fotosMinimasLabor);
   late Future<List<Enfermedad>> _futureCatalogo;
   Enfermedad? _enfermedadSeleccionada;
   Severidad? _severidad;
@@ -59,6 +66,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
   @override
   void dispose() {
     _observacionCtrl.dispose();
+    _fotos.dispose();
     super.dispose();
   }
 
@@ -92,10 +100,14 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final nombre = _enfermedadSeleccionada!.nombreComun;
+    final planta = etiquetaPlantaCorta(widget.planta.codigoPlanta);
+    // La confirmación de siempre; si faltan fotos, lo dice ahí mismo (sin un toque más).
+    final n = _fotos.fotos.length;
+    final aviso = avisoFaltanFotos(tiene: n, minimo: _fotosMinimas);
     final seguro = await confirmarAccion(
       context,
       titulo: '¿Guardar registro?',
-      mensaje: '$nombre · ${etiquetaPlantaCorta(widget.planta.codigoPlanta)} · ${_severidad!.etiqueta}',
+      mensaje: '$nombre · $planta · ${_severidad!.etiqueta}${n == 0 ? '' : ' · $n ${n == 1 ? 'foto' : 'fotos'}'}${aviso == null ? '' : '\n\n$aviso'}',
       icono: Icons.save_outlined,
     );
     if (!seguro || !mounted) return;
@@ -105,6 +117,8 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
     });
 
     try {
+      // Las fotos quedan en la cola del teléfono ANTES de enviar el evento: si se corta, no se pierden.
+      await _fotos.encolar(eventoLocalId: _localId, tareaId: widget.tareaId, descripcion: 'Detección · $nombre · $planta');
       final resultado = await _service.registrarAfectacion(
         loteId: widget.lote.id,
         plantaId: widget.planta.id,
@@ -118,11 +132,13 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
         codigoPlanta: widget.planta.codigoPlanta,
         tipo: _tipo,
         tareaId: widget.tareaId,
+        localId: _localId,
       );
       avisarCambioDeDatos();
       if (!mounted) return;
       _mostrarExito(guardadoLocal: resultado == ResultadoRegistro.guardadoLocal);
     } catch (e) {
+      await _fotos.devolver(); // el evento no se guardó: las fotos siguen en el formulario
       if (mounted) setState(() => _errorEnvio = textoError(e));
     } finally {
       if (mounted) setState(() => _enviando = false);
@@ -152,7 +168,8 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
         icon: const Icon(Icons.check_circle, color: AppColors.primaryLight, size: 40),
         title: const Text('Registro guardado', textAlign: TextAlign.center),
         content: Text(
-          '${_enfermedadSeleccionada!.nombreComun} · ${etiquetaPlantaCorta(widget.planta.codigoPlanta)}',
+          '${_enfermedadSeleccionada!.nombreComun} · ${etiquetaPlantaCorta(widget.planta.codigoPlanta)}'
+          '${_fotos.fotos.isEmpty ? '' : '\n${_fotos.fotos.length == 1 ? 'La foto se sube' : 'Las fotos se suben'} en segundo plano.'}',
           textAlign: TextAlign.center,
         ),
         actions: [
@@ -274,6 +291,13 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
                   }
                   return null;
                 },
+              ),
+
+              SeccionFotos(
+                control: _fotos,
+                minimo: _fotosMinimas,
+                habilitado: !_enviando,
+                onError: (m) => setState(() => _errorEnvio = m),
               ),
 
               if (_errorEnvio != null) ...[
