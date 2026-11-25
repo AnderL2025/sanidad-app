@@ -1,6 +1,6 @@
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Envuelve el patrón repetido de cargando / error / vacío / contenido,
 /// para no duplicarlo en cada pantalla que consulta la API.

@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/foto_evidencia.dart';
 import '../models/registro_pendiente.dart';
 import '../services/almacenamiento_local.dart';

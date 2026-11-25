@@ -1,5 +1,5 @@
 import '../utils/planta.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/tipo_afectacion.dart';
 import '../models/tipo_catalogo.dart';
 import '../services/catalogo_service.dart';
@@ -71,7 +71,7 @@ class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
     final nivel = widget.nivel;
     final (fg, bg) = nivel != null && nivel.isNotEmpty ? NivelBadge.colores(nivel) : (AppColors.danger, AppColors.dangerSoft);
     return Scaffold(
-      appBar: AppBar(title: Text('${etiquetaPlanta(widget.codigoPlanta)}')),
+      appBar: AppBar(title: Text(etiquetaPlanta(widget.codigoPlanta))),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
         children: [

@@ -1,7 +1,7 @@
 import '../widgets/estado_planta_chip.dart';
 import '../models/estado_sanidad.dart';
 import '../utils/planta.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
@@ -299,7 +299,7 @@ class _TarjetaPlanta extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${etiquetaPlantaCorta(planta.codigoPlanta)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primary)),
+                Text(etiquetaPlantaCorta(planta.codigoPlanta), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primary)),
                 const SizedBox(height: 2),
                 Text(
                   n == 0 ? 'Sin registros' : '$n ${n == 1 ? 'registro' : 'registros'} · último ${haceCuanto(ultima)}',

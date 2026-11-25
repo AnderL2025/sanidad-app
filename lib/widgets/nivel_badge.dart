@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../theme/app_theme.dart';
 
 /// Etiqueta de color según el nivel de importancia (Muy alto, Alto, Medio, Bajo).

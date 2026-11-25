@@ -1,7 +1,7 @@
 import 'dart:async';
 import '../theme/app_theme.dart';
 import '../config/asistente.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'chatbot_screen.dart';
 import 'mis_tareas_screen.dart';
 import 'seleccionar_lote_screen.dart';

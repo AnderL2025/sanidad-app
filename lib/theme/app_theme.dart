@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Paleta GuanáSmart (tablero de diseño del proyecto) para el módulo Sanidad.
 /// Primary, Secondary, Tertiary y Neutral son los hex del tablero; el resto

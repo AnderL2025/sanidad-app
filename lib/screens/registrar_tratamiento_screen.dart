@@ -1,5 +1,5 @@
 import '../utils/planta.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/insumo.dart';
 import '../models/tarea.dart';

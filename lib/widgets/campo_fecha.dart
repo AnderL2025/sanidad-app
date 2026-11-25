@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../config/sanidad_config.dart';
 import '../utils/fecha.dart';
 

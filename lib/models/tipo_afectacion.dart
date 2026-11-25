@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Tipos de afectación que se registran por planta. Enfermedades y plagas comparten el mismo
 /// flujo (lote → planta → ficha del catálogo → severidad → fecha → observación); solo cambian estos datos.

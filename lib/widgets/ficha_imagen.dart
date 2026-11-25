@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/tipo_catalogo.dart';
 import '../services/imagen_local.dart';
 
@@ -43,7 +43,7 @@ class FichaImagen extends StatelessWidget {
             fit: BoxFit.cover,
             cacheWidth: cacheWidth,
             gaplessPlayback: true,
-            errorBuilder: (_, __, ___) => placeholder,
+            errorBuilder: (_, _, _) => placeholder,
           );
     return radio <= 0 ? contenido : ClipRRect(borderRadius: BorderRadius.circular(radio), child: contenido);
   }

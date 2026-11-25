@@ -1,5 +1,5 @@
 import '../theme/app_theme.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../services/cambios.dart';
 import '../services/catalogo_service.dart';
 import 'catalogo_items_screen.dart';
@@ -65,13 +65,13 @@ class _CatalogoFitosanitarioScreenState extends State<CatalogoFitosanitarioScree
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
           gradient: LinearGradient(colors: [c1, c2], begin: Alignment.topLeft, end: Alignment.bottomRight),
-          boxShadow: [BoxShadow(color: c1.withOpacity(0.25), blurRadius: 14, offset: const Offset(0, 6))],
+          boxShadow: [BoxShadow(color: c1.withValues(alpha: 0.25), blurRadius: 14, offset: const Offset(0, 6))],
         ),
         child: Row(children: [
           Container(
             width: 54,
             height: 54,
-            decoration: BoxDecoration(color: Colors.white.withOpacity(0.18), borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(14)),
             child: Icon(tipo.icon, color: Colors.white, size: 28),
           ),
           const SizedBox(width: 14),
@@ -80,7 +80,7 @@ class _CatalogoFitosanitarioScreenState extends State<CatalogoFitosanitarioScree
               Text(tipo.titulo, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
               const SizedBox(height: 4),
               Text(descripcion, maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 12)),
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12)),
             ]),
           ),
           const SizedBox(width: 10),

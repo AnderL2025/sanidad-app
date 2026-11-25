@@ -1,7 +1,7 @@
 import '../widgets/estado_planta_chip.dart';
 import '../models/estado_sanidad.dart';
 import '../utils/planta.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
 import '../services/cambios.dart';

@@ -1,5 +1,5 @@
 import '../utils/planta.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/registro_pendiente.dart';
 import '../models/severidad.dart';
@@ -158,7 +158,7 @@ class TarjetaRegistro extends StatelessWidget {
                     if (mostrarPlanta && i.codigoPlanta != null)
                       _Chip(
                         icono: Icons.local_florist_outlined,
-                        texto: '${etiquetaPlantaCorta(i.codigoPlanta)}',
+                        texto: etiquetaPlantaCorta(i.codigoPlanta),
                         onTap: onTapPlanta,
                       ),
                     if (mostrarLote && i.codigoLote != null)

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/lote.dart';
 import '../services/api_client.dart';
 import '../services/sanidad_service.dart';
@@ -103,7 +103,7 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
                           physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
                           itemCount: visibles.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          separatorBuilder: (_, _) => const SizedBox(height: 10),
                           itemBuilder: (_, i) => _TarjetaLote(lote: visibles[i], onTap: () => _onLoteTap(visibles[i])),
                         ),
                 ),

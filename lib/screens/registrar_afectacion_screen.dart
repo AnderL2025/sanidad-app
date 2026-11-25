@@ -2,7 +2,7 @@ import '../config/sanidad_config.dart';
 import '../utils/planta.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dialogo_eliminar.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../utils/fecha.dart';
 import '../models/severidad.dart';
 import '../services/cambios.dart';
@@ -220,7 +220,7 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
                   snapshot: snapshot,
                   builder: (catalogo) => DropdownButtonFormField<Enfermedad>(
                     key: ValueKey(_tipo), // al cambiar de tipo se reconstruye con su propio catálogo
-                    value: _enfermedadSeleccionada,
+                    initialValue: _enfermedadSeleccionada,
                     isExpanded: true,
                     decoration: InputDecoration(prefixIcon: Icon(_tipo.icono)),
                     hint: const Text('Selecciona del catálogo validado'),
