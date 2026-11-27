@@ -1,0 +1,21 @@
+[
+ {
+  "id": 6,
+  "uuid": "339a465a-baa0-4f5f-a4cc-da4699dff83b",
+  "tarea_id": null,
+  "registro_id": null,
+  "codigo_planta": null,
+  "afectacion_evento_id": 1,
+  "usuario_id": 12,
+  "ancho": 1600,
+  "alto": 1200,
+  "tamano_bytes": 115141,
+  "tomada_en": "2026-10-14T14:30:00.000Z",
+  "subida_en": "2026-10-14T14:50:00.000Z",
+  "oculta": false,
+  "motivo_ocultar": null,
+  "cuenta": true,
+  "url": "/agronomia/evidencias/6/archivo",
+  "url_miniatura": "/agronomia/evidencias/6/archivo?tam=miniatura"
+ }
+]

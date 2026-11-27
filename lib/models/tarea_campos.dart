@@ -21,7 +21,8 @@ class CamposTarea {
   static const insumoId = 'insumo_id';
   static const nombreInsumo = ['insumo', 'nombre'];
   static const unidad = 'unidad';
-  static const cantidadPlanificada = ['cantidad_planificada', 'cantidad'];
+  // DEF-15: el ERP real (backend-agronomia DEVjenner) la manda como «planificado»; los otros dos son del simulador.
+  static const cantidadPlanificada = ['planificado', 'cantidad_planificada', 'cantidad'];
   static const fechaInicio = 'fecha_inicio';
   static const fechaFin = 'fecha_fin';
   static const observacion = 'observacion';

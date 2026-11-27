@@ -1,0 +1,98 @@
+[
+ {
+  "id": 45,
+  "estado": "PENDIENTE",
+  "usuario_id": 12,
+  "estudiante": "Isabel Santana Ponce",
+  "fecha_inicio": "2026-10-27",
+  "fecha_fin": "2026-10-27",
+  "planificacion_id": 19,
+  "tipo_tarea_id": 8,
+  "tipo": "Control de Malezas",
+  "color": "#7CB342",
+  "app_registro": "PRODUCCION",
+  "lote_id": 5,
+  "lote": "Norte A",
+  "titulo": "Control de malezas · Norte A",
+  "prioridad": "ALTA",
+  "plantas": [],
+  "campos": [
+   {
+    "campo": "fecha_1",
+    "etiqueta": "Fecha de realización",
+    "unidad": null,
+    "obligatorio": true,
+    "opciones": null
+   },
+   {
+    "campo": "decimal_1",
+    "etiqueta": "Área desmalezada",
+    "unidad": "m²",
+    "obligatorio": false,
+    "opciones": null
+   },
+   {
+    "campo": "texto_1",
+    "etiqueta": "Método",
+    "unidad": null,
+    "obligatorio": false,
+    "opciones": null
+   }
+  ],
+  "registro": null,
+  "registros": [],
+  "hora_inicio": "08:00",
+  "hora_fin": "10:00",
+  "observacion": "Control de malezas · Norte A",
+  "insumos": [],
+  "fotos_minimas": 0,
+  "fotos_visibles": 0,
+  "fotos_faltantes": 0,
+  "fotos": []
+ },
+ {
+  "id": 56,
+  "estado": "FINALIZADA",
+  "usuario_id": 12,
+  "estudiante": "Isabel Santana Ponce",
+  "fecha_inicio": "2026-10-28",
+  "fecha_fin": "2026-10-28",
+  "planificacion_id": 24,
+  "tipo_tarea_id": 106,
+  "tipo": "Tratamiento Fitosanitario",
+  "color": "#E65100",
+  "app_registro": "SANIDAD",
+  "lote_id": 1,
+  "lote": "Lote 1",
+  "titulo": "Tratamiento del perforador · T001-L1",
+  "prioridad": "ALTA",
+  "plantas": [
+   {
+    "id": 16,
+    "codigo_planta": "T001-L1-F03C04",
+    "fila": 3,
+    "columna": 4,
+    "estado_planta": "ENFERMA"
+   }
+  ],
+  "campos": [],
+  "registro": null,
+  "registros": [],
+  "hora_inicio": null,
+  "hora_fin": null,
+  "observacion": "Tratamiento del perforador · T001-L1",
+  "insumos": [
+   {
+    "insumo_id": 5,
+    "nombre": "Insecticida (perforador del fruto)",
+    "unidad": "L",
+    "planificado": 0.2,
+    "usado": 0.1
+   }
+  ],
+  "fotos_minimas": 0,
+  "fotos_visibles": 0,
+  "fotos_faltantes": 0,
+  "fotos": []
+ }
+]
