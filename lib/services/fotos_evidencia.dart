@@ -94,6 +94,14 @@ String mensajeRechazoFoto(int codigo) => switch (codigo) {
       _ => 'El servidor rechazó la foto (error $codigo).',
     };
 
+/// DEF-14: aviso para una foto que se reintentará, cuando el motivo no es del estudiante (contrato: 503 = «avisar»).
+/// Null si no hay nada que decir (404 sin señal, 429, cortes de red).
+String? avisoReintentoFoto(int codigo) => switch (codigo) {
+      503 => 'El ERP todavía no tiene la versión de fotos de evidencia (v13). La foto espera en el teléfono; avisa al docente.',
+      >= 500 => 'El ERP no respondió bien (error $codigo). La foto espera en el teléfono y se reintentará.',
+      _ => null,
+    };
+
 /// Espera antes del siguiente intento: 30 s, 2 min y luego cada 10 min (y al volver la conexión).
 Duration esperaTras(int intentos) => switch (intentos) {
       <= 1 => const Duration(seconds: 30),
@@ -343,7 +351,8 @@ class FotosEvidencia {
           await _local.actualizarFoto(f.uuid, estado: EstadoFoto.rechazada, error: msg, sumarIntento: true);
           ultimoRechazo.value = '${f.descripcion.isEmpty ? 'Foto' : 'Foto de ${f.descripcion}'}: $msg';
         case AccionFoto.reintentar:
-          await _local.actualizarFoto(f.uuid, estado: EstadoFoto.pendiente, proximoIntento: DateTime.now().add(esperaTras(f.intentos + 1)), sumarIntento: true);
+          await _local.actualizarFoto(f.uuid,
+              estado: EstadoFoto.pendiente, error: avisoReintentoFoto(res.statusCode), proximoIntento: DateTime.now().add(esperaTras(f.intentos + 1)), sumarIntento: true);
       }
       return accion;
     } catch (e) {

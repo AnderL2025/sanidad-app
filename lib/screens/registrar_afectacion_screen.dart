@@ -103,6 +103,12 @@ class _RegistrarAfectacionScreenState extends State<RegistrarAfectacionScreen> {
     final planta = etiquetaPlantaCorta(widget.planta.codigoPlanta);
     // La confirmación de siempre; si faltan fotos, lo dice ahí mismo (sin un toque más).
     final n = _fotos.fotos.length;
+    // DEF-13: dentro de una labor la foto mínima es obligatoria; fuera de labor solo se avisa.
+    final bloqueo = bloqueoPorFotos(tiene: n, minimo: _fotosMinimas, conLabor: widget.tareaId != null);
+    if (bloqueo != null) {
+      setState(() => _errorEnvio = bloqueo);
+      return;
+    }
     final aviso = avisoFaltanFotos(tiene: n, minimo: _fotosMinimas);
     final seguro = await confirmarAccion(
       context,

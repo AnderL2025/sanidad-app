@@ -53,6 +53,12 @@ class _RegistrarSeguimientoScreenState extends State<RegistrarSeguimientoScreen>
       setState(() => _error = 'Indica el resultado de la reinspección.');
       return;
     }
+    // DEF-13: la reinspección es de una labor: sin la foto mínima no se guarda.
+    final bloqueo = bloqueoPorFotos(tiene: _fotos.fotos.length, minimo: _fotosMinimas, conLabor: true);
+    if (bloqueo != null) {
+      setState(() => _error = bloqueo);
+      return;
+    }
     if (r.cierra) {
       final seguro = await confirmarAccion(
         context,
@@ -63,7 +69,6 @@ class _RegistrarSeguimientoScreenState extends State<RegistrarSeguimientoScreen>
       );
       if (!seguro || !mounted) return;
     }
-    if (!await confirmarSinFotosSuficientes(context, tiene: _fotos.fotos.length, minimo: _fotosMinimas) || !mounted) return;
     setState(() {
       _enviando = true;
       _error = null;

@@ -28,7 +28,7 @@ extension TipoCatalogoX on TipoCatalogo {
   /// Artículo + nombre en minúscula, para frases ("la plaga", "el tratamiento").
   String get conArticulo => this == TipoCatalogo.tratamiento ? 'el tratamiento' : 'la ${singular.toLowerCase()}';
 
-  /// Segmento de la ruta del backend: /catalogo/<ruta>
+  /// Segmento de la ruta del backend: `/catalogo/<ruta>`
   String get ruta => switch (this) {
         TipoCatalogo.enfermedad => 'enfermedades',
         TipoCatalogo.plaga => 'plagas',

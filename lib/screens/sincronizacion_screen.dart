@@ -144,8 +144,10 @@ class _ItemFoto extends StatelessWidget {
             : f.proximoIntento != null && f.proximoIntento!.isAfter(DateTime.now())
                 ? 'Por subir · nuevo intento a las ${fechaHoraCorta(f.proximoIntento!).split(' ').last}'
                 : 'Por subir';
+    // DEF-14: si el ERP no tiene la v13 (503) u otro fallo del servidor, se dice aunque la foto siga en la cola.
+    final aviso = !f.rechazada && f.error != null ? ' · ${f.error}' : '';
     return Semantics(
-      label: 'Foto de evidencia. ${f.descripcion}. $estado',
+      label: 'Foto de evidencia. ${f.descripcion}. $estado$aviso',
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(color: f.rechazada ? AppColors.dangerSoft : AppColors.tertiarySoft, borderRadius: BorderRadius.circular(12)),
@@ -163,7 +165,7 @@ class _ItemFoto extends StatelessWidget {
             child: ExcludeSemantics(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(f.descripcion.isEmpty ? 'Foto de evidencia' : f.descripcion, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                Text(estado, style: TextStyle(fontSize: 12, color: f.rechazada ? AppColors.danger : AppColors.textMuted)),
+                Text('$estado$aviso', style: TextStyle(fontSize: 12, color: f.rechazada ? AppColors.danger : AppColors.textMuted)),
               ]),
             ),
           ),

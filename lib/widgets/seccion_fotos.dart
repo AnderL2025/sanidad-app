@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import '../services/fotos_evidencia.dart';
 import '../theme/app_theme.dart';
-import 'dialogo_eliminar.dart';
 
 /// Fotos de un formulario (detección, tratamiento o reinspección) mientras no se guarda. Si el usuario sale sin
 /// guardar, las fotos se borran del teléfono; al guardar pasan a la cola persistente con el uuid del evento.
@@ -79,12 +78,15 @@ String? avisoFaltanFotos({required int tiene, required int minimo}) {
       '(${faltan == 1 ? 'falta 1' : 'faltan $faltan'}). Puedes guardarlo igual, pero el docente verá que falta.';
 }
 
-/// Si faltan fotos para el mínimo, pregunta si se guarda igual (en los formularios que no tenían otra confirmación).
-/// true = seguir.
-Future<bool> confirmarSinFotosSuficientes(BuildContext context, {required int tiene, required int minimo}) async {
-  final aviso = avisoFaltanFotos(tiene: tiene, minimo: minimo);
-  if (aviso == null) return true;
-  return confirmarAccion(context, titulo: '¿Guardar sin la foto de evidencia?', mensaje: aviso, confirmar: 'Guardar igual', icono: Icons.photo_camera_outlined);
+/// DEF-13: si el evento es de una labor y le faltan fotos para el mínimo, devuelve por qué NO se puede guardar
+/// (contrato de fotos: no dejar cerrar el evento sin cumplir el mínimo). Sin labor las fotos son recomendadas: null
+/// (ahí solo se avisa con [avisoFaltanFotos]).
+String? bloqueoPorFotos({required int tiene, required int minimo, required bool conLabor}) {
+  if (!conLabor || tiene >= minimo) return null;
+  final faltan = minimo - tiene;
+  return tiene == 0
+      ? 'Esta labor pide $minimo ${minimo == 1 ? 'foto' : 'fotos'} de evidencia: toma ${minimo == 1 ? '1 foto' : '$minimo fotos'} antes de guardar.'
+      : 'Esta labor pide $minimo fotos de evidencia y llevas $tiene (${faltan == 1 ? 'falta 1' : 'faltan $faltan'}).';
 }
 
 /// Botón «Tomar foto», vista previa con la opción de quitar cada foto y el contador «Fotos: N de M».

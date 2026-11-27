@@ -206,6 +206,19 @@ void main() {
       expect(TareaSanidad.fromJson({'id': 56, 'lote_id': 1, 'tipo': 'Tratamiento'}).fotosMinimas, 0);
     });
 
+    // DEF-13 (ronda ERP real): con labor, la app dejaba «Guardar igual» un evento sin la foto mínima; el ERP real no lo
+    // frena (solo exige fotos_minimas en Producción). Contrato: no dejar cerrar el evento sin cumplir el mínimo.
+    test('DEF-13: con labor y sin el mínimo no se guarda; sin labor solo se avisa', () {
+      expect(bloqueoPorFotos(tiene: 0, minimo: 1, conLabor: true), contains('toma 1 foto'));
+      expect(bloqueoPorFotos(tiene: 1, minimo: 2, conLabor: true), contains('falta 1'));
+      expect(bloqueoPorFotos(tiene: 1, minimo: 1, conLabor: true), isNull);
+      expect(bloqueoPorFotos(tiene: 0, minimo: 0, conLabor: true), isNull);
+      expect(bloqueoPorFotos(tiene: 0, minimo: 1, conLabor: false), isNull); // fuera de labor: recomendado
+      expect(avisoFaltanFotos(tiene: 0, minimo: 1), contains('Puedes guardarlo igual'));
+      // La inspección del ERP real llega con fotos_minimas 0: la detección de la labor igual pide 1.
+      expect(bloqueoPorFotos(tiene: 0, minimo: fotosMinimasDelEvento(esDeteccion: true, fotosMinimasDeLaLabor: 0), conLabor: true), isNotNull);
+    });
+
     test('id del evento en la respuesta del backend', () {
       expect(idDelEvento({'id': 4, 'evento': {'id': 9}}, uuid: 'u', esDeteccion: false), 9);
       expect(idDelEvento({'id': 4, 'eventos': [{'id': 7, 'uuid': 'otro'}, {'id': 8, 'uuid': 'u'}]}, uuid: 'u', esDeteccion: false), 8);
@@ -289,6 +302,8 @@ void main() {
       expect(f.estado, EstadoFoto.pendiente);
       expect(f.eventoId, 500);
       expect(File(f.ruta).existsSync(), isTrue);
+      // DEF-14: el contrato pide AVISAR el 503 (no es error del estudiante); antes solo se reintentaba en silencio.
+      expect(f.error, contains('versión de fotos'));
     });
 
     test('404 (el evento aún no llega al ERP): queda en cola, espera 30 s y se reintenta', () async {

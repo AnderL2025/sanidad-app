@@ -9,7 +9,7 @@ import '../widgets/ficha_imagen.dart';
 
 const _niveles = ['Bajo', 'Medio', 'Medio - Alto', 'Alto', 'Muy alto'];
 
-/// Crear o editar una ficha. Guarda en la BD vía POST/PATCH /catalogo/<ruta>
+/// Crear o editar una ficha. Guarda en la BD vía POST/PATCH `/catalogo/<ruta>`
 /// (solo DOCENTE/ADMIN: lo exige el backend). Devuelve la ficha guardada.
 /// La foto es opcional y se guarda solo en este teléfono.
 class CatalogoFormScreen extends StatefulWidget {

@@ -19,6 +19,8 @@ import 'package:sanidad_uleam/screens/registrar_tratamiento_screen.dart';
 import 'package:sanidad_uleam/screens/tarea_inspeccion_screen.dart';
 import 'package:sanidad_uleam/services/cambios.dart';
 import 'package:sanidad_uleam/services/cliente_http.dart';
+import 'package:sanidad_uleam/services/fotos_evidencia.dart';
+import 'package:sanidad_uleam/services/sanidad_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -390,10 +392,39 @@ void main() {
       expect(b.containsKey('tarea_id'), isFalse); // hallazgo fuera de una labor
     });
 
-    testWidgets('dentro de una labor lleva su tarea_id', (t) async {
+    // DEF-13: dentro de una labor la foto mínima es obligatoria (antes se podía «Guardar igual»).
+    testWidgets('DEF-13: dentro de una labor sin foto no se guarda', (t) async {
       final s = Servidor();
       await abrir(t, s, () => RegistrarAfectacionScreen(lote: lote(), planta: planta(), tareaId: 39));
-      await llenar(t);
+      await tocar(t, find.byType(DropdownButtonFormField<Enfermedad>));
+      await t.tap(find.textContaining('Antracnosis').last);
+      await t.pumpAndSettle();
+      await tocar(t, find.text('Severa'));
+      await t.enterText(find.byType(TextFormField), 'Manchas en hojas');
+      await tocar(t, find.text('Guardar Registro'));
+      expect(find.text('¿Guardar registro?'), findsNothing);
+      expect(find.textContaining('Esta labor pide 1 foto de evidencia: toma 1 foto antes de guardar.'), findsOneWidget);
+      expect(s.enviados, isEmpty);
+    });
+
+    testWidgets('dentro de una labor, con su foto, lleva su tarea_id', (t) async {
+      final anterior = FotosEvidencia.instance;
+      FotosEvidencia.instanciaDePrueba = _CamaraFalsa();
+      addTearDown(() => FotosEvidencia.instanciaDePrueba = anterior);
+      final s = Servidor();
+      await abrir(t, s, () => RegistrarAfectacionScreen(lote: lote(), planta: planta(), tareaId: 39));
+      await tocar(t, find.text('Tomar foto'));
+      expect(find.text('Fotos: 1 de 1'), findsOneWidget);
+      await tocar(t, find.byType(DropdownButtonFormField<Enfermedad>));
+      await t.tap(find.textContaining('Antracnosis').last);
+      await t.pumpAndSettle();
+      await tocar(t, find.text('Severa'));
+      await t.enterText(find.byType(TextFormField), 'Manchas en hojas');
+      await tocar(t, find.text('Guardar Registro'));
+      expect(find.textContaining('Antracnosis · F3 · C4 · Severa · 1 foto'), findsOneWidget);
+      await t.tap(find.text('Guardar'));
+      await t.pump();
+      await t.pumpAndSettle();
       expect(jsonDecode(s.enviados.single.body)['tarea_id'], 39);
       expect(find.text('Volver a la labor'), findsOneWidget);
     });
@@ -495,4 +526,17 @@ void main() {
       expect(s.enviados.single.url.path, '/agronomia/tareas/39/estado');
     });
   });
+}
+
+/// Cámara falsa para las pantallas: entrega una foto sin abrir nada y no escribe en la cola (SQLite no existe aquí).
+class _CamaraFalsa extends FotosEvidencia {
+  @override
+  Future<FotoTomada?> tomarFoto() async =>
+      FotoTomada(uuid: SanidadService.nuevoUuid(), ruta: 'foto-falsa.jpg', tomadaEn: isoConZona(DateTime.now()), bytes: 300 * 1024);
+
+  @override
+  Future<void> encolar(List<FotoTomada> fotos, {required String eventoLocalId, int? tareaId, String descripcion = ''}) async {}
+
+  @override
+  Future<void> descartarTomada(FotoTomada f) async {}
 }

@@ -103,7 +103,12 @@ class _RegistrarTratamientoScreenState extends State<RegistrarTratamientoScreen>
     }
     if (!_formKey.currentState!.validate()) return;
     final gasto = leerDecimal(_gastoCtrl.text)!;
-    if (_pideFotos && !await confirmarSinFotosSuficientes(context, tiene: _fotos.fotos.length, minimo: _fotosMinimas)) return;
+    // DEF-13: el tratamiento siempre es de una labor: sin la foto mínima no se registra.
+    final bloqueo = _pideFotos ? bloqueoPorFotos(tiene: _fotos.fotos.length, minimo: _fotosMinimas, conLabor: true) : null;
+    if (bloqueo != null) {
+      setState(() => _error = bloqueo);
+      return;
+    }
     if (!mounted) return;
     final seguro = await confirmarAccion(
       context,
