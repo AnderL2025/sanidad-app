@@ -1,3 +1,4 @@
+import 'dart:math' show max;
 import '../models/afectacion_enfermedad.dart';
 import '../models/insumo.dart';
 import '../models/tarea.dart';
@@ -16,11 +17,53 @@ String textoErrorEnvioLabor(Object? e) => e is ApiException && (e.statusCode ?? 
     ? e.message
     : 'No se pudo completar el envío. Lo ya registrado no se pierde: inténtalo de nuevo.';
 
+/// DEF-19: «Falta 1 foto…» / «Faltan N fotos…» (null si no falta ninguna).
+String? avisoFotosLabor(int faltan) => faltan <= 0
+    ? null
+    : faltan == 1
+        ? 'Falta 1 foto de evidencia para cerrar esta labor.'
+        : 'Faltan $faltan fotos de evidencia para cerrar esta labor.';
+
+/// DEF-19: fotos que de verdad faltan para cerrar la labor: las que pide el ERP (`fotos_faltantes`) menos las que ya
+/// esperan en el teléfono para subir. Sin el dato del ERP no se bloquea nada: decide el ERP al finalizar.
+int fotosQueFaltanParaCerrar({required int? faltantesErp, required int enCola}) => faltantesErp == null ? 0 : max(0, faltantesErp - enCola);
+
+/// DEF-18: el ERP (cadbc2f) respondió 422 al finalizar, pero las fotos que faltan ya están en la cola del teléfono.
+/// No es un error del estudiante: «finalizar» queda en la cola y se reintenta cuando suban.
+class FinalizarEsperaFotos extends ApiException {
+  FinalizarEsperaFotos(this.fotosEnCola)
+      : super(
+          fotosEnCola == 1
+              ? 'La labor se cerrará cuando termine de enviarse la foto.'
+              : 'La labor se cerrará cuando terminen de enviarse las $fotosEnCola fotos.',
+          statusCode: 422,
+        );
+  final int fotosEnCola;
+}
+
+/// DEF-18: el ERP respondió 422 y no hay fotos de esa labor en la cola: faltan de verdad. La labor sigue EN_PROCESO.
+class FaltanFotosLabor extends ApiException {
+  FaltanFotosLabor({this.tiene, this.minimo})
+      : super(
+          avisoFotosLabor(_faltan(tiene, minimo) ?? 0) ?? 'Faltan fotos de evidencia para cerrar esta labor.',
+          statusCode: 422,
+        );
+  final int? tiene;
+  final int? minimo;
+  int? get faltan => _faltan(tiene, minimo);
+  static int? _faltan(int? tiene, int? minimo) => tiene == null || minimo == null ? null : max(1, minimo - tiene);
+}
+
+int? _enteroDe(dynamic v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '');
+
 /// Rutas del ERP agronómico que usa Sanidad. Las tareas y el stock son del ERP:
 /// la app no los crea ni los calcula, solo avisa lo que se hizo.
 class ErpService {
-  ErpService({ApiClient? cliente}) : _erp = cliente ?? ApiClient.erp();
+  ErpService({ApiClient? cliente, Future<int> Function(int tareaId)? fotosPorSubirDeLabor})
+      : _erp = cliente ?? ApiClient.erp(),
+        _fotosPorSubir = fotosPorSubirDeLabor ?? ((id) => FotosEvidencia.instance.porSubirDeLabor(id));
   final ApiClient _erp;
+  final Future<int> Function(int tareaId) _fotosPorSubir;
 
   /// Sin red se usa la última lista guardada; si no hay ninguna, la pantalla explica el motivo.
   Future<List<TareaSanidad>> misTareas() async => tareasAbiertasDeSanidad(await _erp.get('/mis-tareas'));
@@ -54,15 +97,46 @@ class ErpService {
         'fecha_finalizacion': fecha ?? DateTime.now().toUtc().toIso8601String(),
       });
     } on ApiException catch (e) {
+      // DEF-18: 422 = faltan fotos de evidencia de la labor. Antes se relanzaba tal cual y el estudiante veía un error
+      // sin explicación. Si las fotos siguen en la cola es temporal; si no, se dice cuántas faltan.
+      if (e.statusCode == 422) {
+        final enCola = await _fotosPorSubir(tareaId);
+        if (enCola > 0) throw FinalizarEsperaFotos(enCola);
+        final c = e.cuerpo is Map ? e.cuerpo as Map : const {};
+        throw FaltanFotosLabor(tiene: _enteroDe(c['tiene']), minimo: _enteroDe(c['minimo']));
+      }
       if ((e.statusCode != 400 && e.statusCode != 409) || !await _yaFinalizada(tareaId)) rethrow;
     }
   }
 
+  /// DEF-19: `fotos_faltantes` actual de la labor (null si el ERP no lo manda o no responde).
+  Future<int?> fotosFaltantes(int tareaId) async {
+    try {
+      final t = await _tarea(tareaId);
+      return t == null ? null : _enteroDe(t[CamposTarea.fotosFaltantes]);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// DEF-19: lo que de verdad falta para cerrar la labor, contando las fotos que esperan en el teléfono. Solo con el
+  /// dato recién pedido al ERP: el de la lista guardada puede ser viejo (una foto ya subida) y sin red finalizar va a la
+  /// cola, que trata el 422 por su cuenta.
+  Future<int> fotosQueFaltan(TareaSanidad tarea) async => fotosQueFaltanParaCerrar(
+        faltantesErp: await fotosFaltantes(tarea.id),
+        enCola: await _fotosPorSubir(tarea.id),
+      );
+
+  Future<Map?> _tarea(int tareaId) async {
+    final r = await _erp.get('/tareas/$tareaId', usarCache: false);
+    final t = r is Map ? (r['tarea'] ?? r['data'] ?? r) : null;
+    return t is Map ? t : null;
+  }
+
   Future<bool> _yaFinalizada(int tareaId) async {
     try {
-      final r = await _erp.get('/tareas/$tareaId', usarCache: false);
-      final t = r is Map ? (r['tarea'] ?? r['data'] ?? r) : null;
-      return t is Map && t[CamposTarea.estado]?.toString().toUpperCase() == 'FINALIZADA';
+      final t = await _tarea(tareaId);
+      return t != null && t[CamposTarea.estado]?.toString().toUpperCase() == 'FINALIZADA';
     } catch (_) {
       return false;
     }

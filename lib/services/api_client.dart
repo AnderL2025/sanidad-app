@@ -216,14 +216,15 @@ class ApiClient {
     final mensaje = res.statusCode == 401
         ? 'Tu sesión expiró o no es válida. Vuelve a iniciar sesión.'
         : mensajeDelServidor(decoded) ?? 'Error del servidor (${res.statusCode})';
-    throw ApiException(mensaje, statusCode: res.statusCode);
+    throw ApiException(mensaje, statusCode: res.statusCode, cuerpo: decoded);
   }
 }
 
 class ApiException implements Exception {
-  ApiException(this.message, {this.statusCode});
+  ApiException(this.message, {this.statusCode, this.cuerpo});
   final String message;
   final int? statusCode;
+  final dynamic cuerpo; // DEF-18: la respuesta del servidor ya decodificada (p. ej. el 422 trae tiene y minimo)
   @override
   String toString() => message;
 }

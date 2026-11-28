@@ -361,6 +361,13 @@ class FotosEvidencia {
     }
   }
 
+  /// DEF-18: fotos de una labor que aún esperan en el teléfono para subir (no cuentan las rechazadas).
+  Future<int> porSubirDeLabor(int tareaId) async {
+    final u = await AuthService.instance.obtenerUsuarioActual();
+    if (u == null) return 0;
+    return (await _local.fotosDe(u.id)).where((f) => f.tareaId == tareaId && !f.rechazada).length;
+  }
+
   /// Fotos del usuario que siguen en el teléfono (por subir o rechazadas).
   Future<List<FotoPendiente>> enTelefono({String? eventoLocalId, int? eventoId}) async {
     final u = await AuthService.instance.obtenerUsuarioActual();

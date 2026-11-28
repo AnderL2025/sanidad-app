@@ -171,6 +171,16 @@ class _RegistrarTratamientoScreenState extends State<RegistrarTratamientoScreen>
         if (mounted) await avisarGuardado();
         return;
       }
+      if (e is FinalizarEsperaFotos) {
+        // DEF-18: tratamiento y gasto ya están; la foto no terminó de subir y el ERP no deja cerrar sin ella.
+        // Solo «finalizar» queda en la cola y se reintenta cuando suba la foto. No es un fallo de la labor.
+        await guardarEnCola();
+        avisarCambioDeDatos();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Tratamiento registrado. ${e.message}'), duration: const Duration(seconds: 6)));
+        Navigator.pop(context, true);
+        return;
+      }
       if (!_flujo.tratamientoListo) await _fotos.devolver(); // el tratamiento no se guardó
       avisarCambioDeDatos();
       if (!mounted) return;

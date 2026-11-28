@@ -38,6 +38,7 @@ class TareaSanidad {
     this.fechaFin,
     this.observacion,
     this.fotosMinimas = 0,
+    this.fotosFaltantes,
   });
 
   final int id;
@@ -51,6 +52,7 @@ class TareaSanidad {
   final String? fechaFin;
   final String? observacion;
   final int fotosMinimas; // v13: fotos de evidencia que pide cada evento de esta labor
+  final int? fotosFaltantes; // DEF-19: las que le faltan a la labor para poder finalizarla (null = el ERP no lo manda)
 
   bool get esTratamiento => tipo.toUpperCase().contains('TRATAMIENTO');
   bool get abierta => estado == 'PENDIENTE' || estado == 'EN_PROCESO';
@@ -115,6 +117,7 @@ class TareaSanidad {
       fechaFin: j[CamposTarea.fechaFin]?.toString(),
       observacion: j[CamposTarea.observacion]?.toString(),
       fotosMinimas: _entero(j[CamposTarea.fotosMinimas] ?? (tipoCrudo is Map ? tipoCrudo[CamposTarea.fotosMinimas] : null)) ?? 0,
+      fotosFaltantes: _entero(j[CamposTarea.fotosFaltantes]),
     );
   }
 

@@ -417,8 +417,12 @@ class SanidadService {
     ));
   }
 
-  /// Labores con finalizar en la cola: para el usuario ya están hechas.
-  Future<Set<int>> laboresEnCola() async => (await obtenerPendientes()).where((r) => r.operacion == OperacionCola.finalizarTarea && r.tareaId != null).map((r) => r.tareaId!).toSet();
+  /// Labores con finalizar en la cola: para el usuario ya están hechas. DEF-18: si el ERP rechazó el finalizar (p. ej.
+  /// 422 sin las fotos mínimas) la labor sigue abierta en el ERP y vuelve a la lista para completarla.
+  Future<Set<int>> laboresEnCola() async => (await obtenerPendientes())
+      .where((r) => r.operacion == OperacionCola.finalizarTarea && r.tareaId != null && !r.conError)
+      .map((r) => r.tareaId!)
+      .toSet();
 
   /// Detecciones aún sin enviar de un lote, como afectaciones sobre las que se puede trabajar.
   Future<List<AfectacionEnfermedad>> _deteccionesEnCola(int loteId) async {

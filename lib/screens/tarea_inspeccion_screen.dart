@@ -19,13 +19,14 @@ import 'registrar_afectacion_screen.dart';
 import 'registrar_seguimiento_screen.dart';
 
 class _Datos {
-  _Datos(this.lote, this.plantas, this.afectaciones, this.detectadas, this.pendientes, this.hallazgosEnCola);
+  _Datos(this.lote, this.plantas, this.afectaciones, this.detectadas, this.pendientes, this.hallazgosEnCola, this.fotosFaltan);
   final Lote lote;
   final List<Planta> plantas; // las de la tarea, o todas las del lote
   final List<AfectacionEnfermedad> afectaciones; // a reinspeccionar en esta tarea
   final int detectadas; // hallazgos nuevos ya registrados en esta tarea
   final List<RegistroPendiente> pendientes; // lo de esta labor que aún no llega al servidor
   final int hallazgosEnCola;
+  final int fotosFaltan; // DEF-19: fotos que pide el ERP para cerrar, sin contar las que esperan en el teléfono
 }
 
 /// Tarea «Inspeccion Fitosanitaria». Sirve para inspeccionar (una DETECCION por planta afectada;
@@ -56,7 +57,8 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
     final delLote = r[2] as List<AfectacionEnfermedad>;
     final pendientes = (await _sanidad.obtenerPendientes()).where((p) => p.tareaId == _t.id).toList();
     final hallazgos = pendientes.where((p) => p.esDeteccion).length;
-    return _Datos(lote, plantas, afectacionesDeTarea(_t, delLote), delLote.where((a) => a.tareaId == _t.id && a.idLocal == null).length, pendientes, hallazgos);
+    final fotosFaltan = await _erp.fotosQueFaltan(_t);
+    return _Datos(lote, plantas, afectacionesDeTarea(_t, delLote), delLote.where((a) => a.tareaId == _t.id && a.idLocal == null).length, pendientes, hallazgos, fotosFaltan);
   }
 
   Future<void> _recargar() async {
@@ -103,6 +105,12 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
   /// Si la labor es de todo el lote se piden igual, y finalizar con alguna pendiente exige
   /// una confirmación explícita.
   Future<void> _finalizar(_Datos d) async {
+    // DEF-19: si al ERP le faltan fotos de esta labor (y no están en camino), se avisa antes en vez de dejar que falle.
+    final avisoFotos = avisoFotosLabor(d.fotosFaltan);
+    if (avisoFotos != null) {
+      setState(() => _error = '$avisoFotos Toma la foto al registrar la afectación o la reinspección.');
+      return;
+    }
     final faltan = d.afectaciones.where((a) => _sinReinspeccionar(d, a)).length;
     final nFaltan = '$faltan ${faltan == 1 ? 'afectación activa' : 'afectaciones activas'}';
     if (faltan > 0 && !_t.todoElLote) {
@@ -156,6 +164,13 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
     } catch (e) {
       if (ApiClient.esReintentable(e)) {
         await guardarEnCola();
+      } else if (e is FinalizarEsperaFotos) {
+        // DEF-18: las fotos de la labor aún suben: «finalizar» queda en la cola y se reintenta cuando terminen.
+        await _sanidad.encolarFinalizar(_t);
+        avisarCambioDeDatos();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message), duration: const Duration(seconds: 6)));
+        Navigator.pop(context, true);
       } else if (mounted) {
         setState(() => _error = textoErrorEnvioLabor(e));
       }
@@ -234,6 +249,15 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: AppColors.dangerSoft, borderRadius: BorderRadius.circular(10)),
             child: Semantics(liveRegion: true, child: Text(_error!, style: const TextStyle(color: AppColors.danger))),
+          ),
+        if (avisoFotosLabor(d.fotosFaltan) case final aviso?)
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: Row(children: [
+              const Icon(Icons.photo_camera_outlined, size: 18, color: AppColors.textMuted),
+              const SizedBox(width: 6),
+              Expanded(child: Text(aviso, style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted))),
+            ]),
           ),
         const SizedBox(height: 20),
         ElevatedButton.icon(

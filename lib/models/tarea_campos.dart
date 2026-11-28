@@ -27,6 +27,7 @@ class CamposTarea {
   static const fechaFin = 'fecha_fin';
   static const observacion = 'observacion';
   static const fotosMinimas = 'fotos_minimas'; // v13: fotos que pide cada evento de la labor (0 = opcionales)
+  static const fotosFaltantes = 'fotos_faltantes'; // DEF-19 (ERP cadbc2f): las que faltan para poder finalizar
 
   // Nombres dentro de un objeto (tipo o lote).
   static const nombreDeObjeto = ['nombre_tarea', 'nombre_lote', 'nombre', 'codigo_lote'];

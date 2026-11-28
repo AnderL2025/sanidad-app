@@ -68,6 +68,11 @@ class ColaSincronizacion {
           await _local.completar(r.localId, afectacionId: afectacionId);
           if (eventoId != null) await _asignarFotos(r.localId, eventoId);
           enviados++;
+        } on FinalizarEsperaFotos catch (e) {
+          // DEF-18: el 422 es porque las fotos de la labor aún no suben: no es un rechazo. Queda pendiente con el aviso
+          // y la siguiente vuelta (cada 30 s con pendientes, o al reconectar) sube las fotos primero y vuelve a finalizar.
+          await _local.marcarEstado(r.localId, EstadoCola.pendiente, error: e.message);
+          if (r.tareaId != null) tareasDetenidas.add(r.tareaId!);
         } on ApiException catch (e) {
           // 429 (límite de escrituras del servidor): igual que sin conexión, se reintenta después sin marcar error.
           if (e.statusCode == 401 || e.statusCode == 429 || (e.statusCode ?? 500) >= 500) {
