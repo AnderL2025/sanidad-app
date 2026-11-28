@@ -339,7 +339,13 @@ class FotosEvidencia {
         'afectacion_evento_id': '${f.eventoId}',
         'tomada_en': f.tomadaEn,
       });
-      final accion = accionPara(res.statusCode);
+      var accion = accionPara(res.statusCode);
+      // DEF-20: con la contraseña temporal el ERP da 403 a todo; no es «registro de otra persona»: la foto espera y se
+      // lleva al usuario a cambiar la contraseña.
+      if (AuthService.esClaveTemporal(res.statusCode, mensajeDelServidor(decodificar(res.body)))) {
+        await AuthService.instance.irACambiarClave();
+        accion = AccionFoto.reintentar;
+      }
       switch (accion) {
         case AccionFoto.subida:
           await _local.quitarFoto(f.uuid); // solo con 200 o 201 se borra del teléfono

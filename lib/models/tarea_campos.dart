@@ -28,6 +28,8 @@ class CamposTarea {
   static const observacion = 'observacion';
   static const fotosMinimas = 'fotos_minimas'; // v13: fotos que pide cada evento de la labor (0 = opcionales)
   static const fotosFaltantes = 'fotos_faltantes'; // DEF-19 (ERP cadbc2f): las que faltan para poder finalizar
+  static const tipoTareaId = 'tipo_tarea_id'; // DEF-21: el tipo se reconoce por su id, no por su nombre
+  static const consumeInsumos = 'consume_insumos'; // DEF-21: en GET /tipos-tarea; true = tratamiento (gasta insumo)
 
   // Nombres dentro de un objeto (tipo o lote).
   static const nombreDeObjeto = ['nombre_tarea', 'nombre_lote', 'nombre', 'codigo_lote'];

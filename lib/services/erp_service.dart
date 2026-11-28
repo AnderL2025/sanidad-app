@@ -66,7 +66,16 @@ class ErpService {
   final Future<int> Function(int tareaId) _fotosPorSubir;
 
   /// Sin red se usa la última lista guardada; si no hay ninguna, la pantalla explica el motivo.
-  Future<List<TareaSanidad>> misTareas() async => tareasAbiertasDeSanidad(await _erp.get('/mis-tareas'));
+  /// DEF-21: el tipo de cada labor (inspección o tratamiento) sale de GET /tipos-tarea, no de su nombre; si esa ruta
+  /// no responde, las labores se entregan igual y se usa el nombre de respaldo.
+  Future<List<TareaSanidad>> misTareas() async {
+    final tareas = await _erp.get('/mis-tareas');
+    var porTipo = const <int, bool>{};
+    try {
+      porTipo = consumeInsumosPorTipo(await _erp.get('/tipos-tarea'));
+    } catch (_) {}
+    return tareasAbiertasDeSanidad(tareas, consumeInsumosPorTipo: porTipo);
+  }
 
   /// Labores por hacer: sin las que ya están finalizadas en la cola del teléfono.
   Future<List<TareaSanidad>> laboresVigentes(SanidadService sanidad) async {

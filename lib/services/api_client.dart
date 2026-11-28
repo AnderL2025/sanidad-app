@@ -216,6 +216,8 @@ class ApiClient {
     final mensaje = res.statusCode == 401
         ? 'Tu sesión expiró o no es válida. Vuelve a iniciar sesión.'
         : mensajeDelServidor(decoded) ?? 'Error del servidor (${res.statusCode})';
+    // DEF-20: 403 por contraseña temporal sin cambiar: se lleva a cambiarla en vez de dejar solo el texto del error.
+    if (AuthService.esClaveTemporal(res.statusCode, mensaje)) unawaited(AuthService.instance.irACambiarClave());
     throw ApiException(mensaje, statusCode: res.statusCode, cuerpo: decoded);
   }
 }

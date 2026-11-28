@@ -11,6 +11,7 @@ import 'package:sanidad_uleam/models/severidad.dart';
 import 'package:sanidad_uleam/models/tarea.dart';
 import 'package:sanidad_uleam/models/tipo_afectacion.dart';
 import 'package:sanidad_uleam/services/almacenamiento_local.dart';
+import 'package:sanidad_uleam/services/auth_service.dart';
 import 'package:sanidad_uleam/services/cambios.dart';
 import 'package:sanidad_uleam/services/cliente_http.dart';
 import 'package:sanidad_uleam/services/cola_sincronizacion.dart';
@@ -49,6 +50,7 @@ class Servidores {
   final orden = <String>[];
   final fotos = <Map<String, String>>[]; // campos de cada subida al ERP
   int Function(Map<String, String> campos, String token) respuestaFoto = (_, _) => 201;
+  String? mensajeFoto; // message del error del ERP (por defecto «error <código>»)
   bool cortarFotoDespuesDeGuardar = false;
   int renovaciones = 0;
 
@@ -77,7 +79,7 @@ class Servidores {
         cortarFotoDespuesDeGuardar = false;
         throw const SocketException('se cortó al responder');
       }
-      return _json(codigo < 300 ? {'id': fotos.length, 'uuid': c['uuid']} : {'message': 'error $codigo'}, codigo);
+      return _json(codigo < 300 ? {'id': fotos.length, 'uuid': c['uuid']} : {'message': mensajeFoto ?? 'error $codigo'}, codigo);
     }
     final b = r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body) as Map<String, dynamic>;
     if (ruta.endsWith('/fitosanitario/afectaciones')) {
@@ -336,6 +338,18 @@ void main() {
       final f = (await enCola()).single;
       expect(f.intentos, 2);
       expect(f.proximoIntento!.difference(DateTime.now()).inSeconds, inInclusiveRange(110, 121)); // 2 min
+    });
+
+    test('DEF-20: 403 por contraseña temporal no es «registro de otra persona»: la foto espera y se pide cambiarla', () async {
+      srv.respuestaFoto = (_, _) => 403;
+      srv.mensajeFoto = 'Debes cambiar tu contraseña temporal antes de usar el sistema';
+      final id = SanidadService.nuevoUuid();
+      await FotosEvidencia.instance.encolar([await foto()], eventoLocalId: id, descripcion: 'Detección');
+      await local.asignarEventoAFotos(id, 77);
+      await FotosEvidencia.instance.subir();
+      final f = (await enCola()).single;
+      expect(f.estado, EstadoFoto.pendiente, reason: 'cuando cambie la contraseña tiene que subir');
+      expect(await AuthService.instance.debeCambiarClave(), isTrue);
     });
 
     for (final codigo in [400, 403, 409, 413, 415, 422]) {

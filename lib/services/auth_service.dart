@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import '../models/usuario_sesion.dart';
 import '../config/api_config.dart';
 import '../main.dart' show navegadorGlobal;
+import '../screens/cambiar_clave_screen.dart';
 import '../screens/login_screen.dart';
 import 'almacenamiento_local.dart';
 import 'api_client.dart' show decodificar, mensajeDelServidor;
@@ -82,6 +83,31 @@ class AuthService {
 
   /// true mientras la cuenta tenga una contraseña temporal: el ERP responde 403 hasta cambiarla.
   Future<bool> debeCambiarClave() async => (await _storage.read(key: _kDebeCambiarClave)) == '1';
+
+  /// DEF-20: ¿es el 403 del ERP por la contraseña temporal? (`sesion.guard.ts`: «Debes cambiar tu contraseña temporal
+  /// antes de usar el sistema»; `permisos.guard.ts`: «…antes de continuar»). Otros 403 (tarea ajena, sin permiso) no.
+  static bool esClaveTemporal(int? codigo, String? mensaje) {
+    if (codigo != 403 || mensaje == null) return false;
+    final m = mensaje.toLowerCase();
+    return m.contains('cambiar') && m.contains('contraseña');
+  }
+
+  static bool _llevandoACambiarClave = false;
+
+  /// DEF-20: el ERP no deja usar nada hasta cambiar la contraseña temporal (p. ej. un administrador la restableció
+  /// después de que el usuario entró). Se marca el cambio pendiente y se lleva a esa pantalla una sola vez, aunque
+  /// lleguen varios 403 a la vez.
+  Future<void> irACambiarClave() async {
+    await _storage.write(key: _kDebeCambiarClave, value: '1');
+    final nav = navegadorGlobal.currentState;
+    if (nav == null || _llevandoACambiarClave) return;
+    _llevandoACambiarClave = true;
+    try {
+      await nav.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const CambiarClaveScreen()), (_) => false);
+    } finally {
+      _llevandoACambiarClave = false;
+    }
+  }
 
   /// Primer ingreso: pide el código de verificación al correo. Devuelve el correo si se envió,
   /// o null si la cuenta ya está verificada y no hace falta código.

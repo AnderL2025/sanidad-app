@@ -75,7 +75,8 @@ class ColaSincronizacion {
           if (r.tareaId != null) tareasDetenidas.add(r.tareaId!);
         } on ApiException catch (e) {
           // 429 (límite de escrituras del servidor): igual que sin conexión, se reintenta después sin marcar error.
-          if (e.statusCode == 401 || e.statusCode == 429 || (e.statusCode ?? 500) >= 500) {
+          // DEF-20: 403 por contraseña temporal: nada se puede enviar hasta cambiarla; se espera sin marcar error.
+          if (e.statusCode == 401 || e.statusCode == 429 || (e.statusCode ?? 500) >= 500 || AuthService.esClaveTemporal(e.statusCode, e.message)) {
             await _local.marcarEstado(r.localId, EstadoCola.pendiente);
             sinConexion = true;
             break;

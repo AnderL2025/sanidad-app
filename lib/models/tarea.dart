@@ -39,6 +39,8 @@ class TareaSanidad {
     this.observacion,
     this.fotosMinimas = 0,
     this.fotosFaltantes,
+    this.tipoTareaId,
+    this.consumeInsumos,
   });
 
   final int id;
@@ -54,7 +56,12 @@ class TareaSanidad {
   final int fotosMinimas; // v13: fotos de evidencia que pide cada evento de esta labor
   final int? fotosFaltantes; // DEF-19: las que le faltan a la labor para poder finalizarla (null = el ERP no lo manda)
 
-  bool get esTratamiento => tipo.toUpperCase().contains('TRATAMIENTO');
+  final int? tipoTareaId;
+  final bool? consumeInsumos; // DEF-21: del tipo, según GET /tipos-tarea (null = el ERP no lo dio)
+
+  /// DEF-21: el tratamiento es la labor de Sanidad que gasta insumo (`consume_insumos` de su tipo); la inspección no.
+  /// El nombre solo es el respaldo cuando el ERP no entrega el tipo (ERP anterior, o tipo INACTIVO).
+  bool get esTratamiento => consumeInsumos ?? tipo.toUpperCase().contains('TRATAMIENTO');
   bool get abierta => estado == 'PENDIENTE' || estado == 'EN_PROCESO';
   bool get todoElLote => plantas.isEmpty;
 
@@ -72,11 +79,12 @@ class TareaSanidad {
 
   /// Convierte una tarea, o devuelve null si le falta un dato obligatorio. Una tarea mal
   /// formada no debe tumbar toda la lista.
-  static TareaSanidad? intentar(Map<dynamic, dynamic> j) {
+  static TareaSanidad? intentar(Map<dynamic, dynamic> j, {Map<int, bool> consumeInsumosPorTipo = const {}}) {
     final id = _entero(j[CamposTarea.id]);
     final loteId = _idDeLote(j);
     final tipoCrudo = primerValor(j, CamposTarea.tipo);
     final tipo = _nombre(tipoCrudo);
+    final tipoId = _entero(j[CamposTarea.tipoTareaId] ?? (tipoCrudo is Map ? tipoCrudo[CamposTarea.id] : null));
     if (id == null || loteId == null || tipo == null || tipo.isEmpty) {
       debugPrint('Tarea ignorada por datos incompletos (id: ${j[CamposTarea.id]}, lote: $loteId, tipo: $tipo)');
       return null;
@@ -118,6 +126,8 @@ class TareaSanidad {
       observacion: j[CamposTarea.observacion]?.toString(),
       fotosMinimas: _entero(j[CamposTarea.fotosMinimas] ?? (tipoCrudo is Map ? tipoCrudo[CamposTarea.fotosMinimas] : null)) ?? 0,
       fotosFaltantes: _entero(j[CamposTarea.fotosFaltantes]),
+      tipoTareaId: tipoId,
+      consumeInsumos: tipoId == null ? null : consumeInsumosPorTipo[tipoId],
     );
   }
 
@@ -126,15 +136,25 @@ class TareaSanidad {
 
 /// Tareas de Sanidad aún por hacer, de la respuesta de GET /mis-tareas (lista directa o en `data`).
 /// Las mal formadas se ignoran.
-List<TareaSanidad> tareasAbiertasDeSanidad(dynamic respuesta) {
+List<TareaSanidad> tareasAbiertasDeSanidad(dynamic respuesta, {Map<int, bool> consumeInsumosPorTipo = const {}}) {
   final datos = respuesta is Map ? respuesta['data'] : respuesta;
   final tareas = <TareaSanidad>[];
   for (final e in (datos is List ? datos : const [])) {
     if (e is! Map || !TareaSanidad.esDeSanidad(e)) continue;
-    final t = TareaSanidad.intentar(e);
+    final t = TareaSanidad.intentar(e, consumeInsumosPorTipo: consumeInsumosPorTipo);
     if (t != null && t.abierta) tareas.add(t);
   }
   return tareas..sort((a, b) => (a.fechaFin ?? a.fechaInicio ?? '').compareTo(b.fechaFin ?? b.fechaInicio ?? ''));
+}
+
+/// DEF-21: `consume_insumos` de cada tipo de GET /tipos-tarea (lista directa o en `data`), por su id.
+Map<int, bool> consumeInsumosPorTipo(dynamic respuesta) {
+  final datos = respuesta is Map ? respuesta['data'] : respuesta;
+  return {
+    for (final t in (datos is List ? datos : const []))
+      if (t is Map && _entero(t[CamposTarea.id]) != null && t[CamposTarea.consumeInsumos] is bool)
+        _entero(t[CamposTarea.id])!: t[CamposTarea.consumeInsumos] as bool,
+  };
 }
 
 /// Afectaciones que le tocan a la tarea: las activas de sus plantas (o del lote si la tarea es de todo
