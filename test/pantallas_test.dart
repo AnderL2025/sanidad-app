@@ -70,6 +70,7 @@ class Servidor {
   http.Response? Function(http.Request r)? rechazo;
   bool tareasCaidas = false; // el sistema de tareas no responde
   bool sanidadCaida = false; // el backend de Sanidad no responde
+  Map<String, dynamic>? tarea39; // GET /agronomia/tareas/39 (null = 404, como un ERP que no responde ese dato)
 
   http.Response _json(dynamic d, [int c = 200]) => http.Response.bytes(utf8.encode(jsonEncode(d)), c, headers: {'content-type': 'application/json; charset=utf-8'});
 
@@ -106,6 +107,7 @@ class Servidor {
         {'id': 16, 'lote_id': 1, 'codigo_planta': 'T001-L1-F03C04'},
       ]);
     }
+    if (ruta.endsWith('/tareas/39') && tarea39 != null) return _json(tarea39);
     if (ruta.endsWith('/resumen')) return _json({'lotes': [], 'plantas': []});
     if (ruta.endsWith('/catalogo/enfermedades')) {
       return _json([
@@ -166,6 +168,8 @@ void main() {
   }
 
   Future<void> tocar(WidgetTester t, Finder f) async {
+    // Las listas se construyen a medida que se ve: si aún no existe, se desplaza hasta encontrarlo.
+    if (f.evaluate().isEmpty) await t.scrollUntilVisible(f, 200, scrollable: find.byType(Scrollable).first);
     await t.ensureVisible(f);
     await t.pumpAndSettle();
     await t.tap(f);
@@ -496,6 +500,10 @@ void main() {
     });
 
     testWidgets('labor de todo el lote: pide confirmación explícita si quedan afectaciones sin reinspeccionar', (t) async {
+      // DEF-22: sin ningún evento en la labor, después de confirmar se pide la foto del lote (contrato del 28/11).
+      final anterior = FotosEvidencia.instance;
+      FotosEvidencia.instanciaDePrueba = _CamaraFalsa();
+      addTearDown(() => FotosEvidencia.instanciaDePrueba = anterior);
       final s = Servidor();
       await abrir(t, s, () => TareaInspeccionScreen(tarea: TareaSanidad.fromJson({'id': 39, 'lote_id': 1, 'tipo': 'Inspeccion Fitosanitaria', 'plantas': []})));
       expect(find.text('Labor de todo el lote: reinspecciona las activas antes de finalizar.'), findsOneWidget);
@@ -508,7 +516,56 @@ void main() {
       await tocar(t, find.text('Finalizar labor'));
       await t.tap(find.text('Finalizar igual'));
       await t.pumpAndSettle();
+      expect(find.text('Inspección sin hallazgos'), findsOneWidget);
+      await tocar(t, find.text('Tomar foto'));
+      await t.tap(find.widgetWithText(ElevatedButton, 'Guardar foto y finalizar'));
+      await t.pumpAndSettle();
       expect(s.enviados.single.url.path, '/agronomia/tareas/39/estado');
+    });
+
+    // DEF-22: contrato del 28/11 — inspección sin hallazgos: foto del lote con tarea_id antes de finalizar.
+    testWidgets('sin hallazgos: antes de finalizar pide la foto del lote y, con ella, finaliza', (t) async {
+      final anterior = FotosEvidencia.instance;
+      FotosEvidencia.instanciaDePrueba = _CamaraFalsa();
+      addTearDown(() => FotosEvidencia.instanciaDePrueba = anterior);
+      final s = Servidor()
+        ..afectaciones = []
+        ..tarea39 = {'id': 39, 'estado': 'PENDIENTE', 'fotos_minimas': 1, 'fotos_faltantes': 1};
+      await abrir(t, s, () => TareaInspeccionScreen(tarea: tareaInspeccion()));
+      expect(find.text('Sin hallazgos: al finalizar se pide una foto del lote como constancia de la revisión.'), findsOneWidget);
+      await tocar(t, find.text('Finalizar labor'));
+      expect(find.text('Inspección sin hallazgos'), findsOneWidget);
+      final guardar = find.widgetWithText(ElevatedButton, 'Guardar foto y finalizar');
+      expect(t.widget<ElevatedButton>(guardar).onPressed, isNull, reason: 'sin foto no se puede');
+      expect(s.enviados, isEmpty);
+      await tocar(t, find.text('Tomar foto'));
+      expect(find.text('Fotos: 1 de 1'), findsOneWidget);
+      await t.tap(guardar);
+      await t.pumpAndSettle();
+      expect(s.enviados.map((r) => '${r.method} ${r.url.path}'), ['PATCH /agronomia/tareas/39/estado']);
+    });
+
+    testWidgets('sin hallazgos y la foto del lote ya subida (fotos_faltantes 0): no la vuelve a pedir', (t) async {
+      final s = Servidor()
+        ..afectaciones = []
+        ..tarea39 = {'id': 39, 'estado': 'PENDIENTE', 'fotos_minimas': 1, 'fotos_faltantes': 0};
+      await abrir(t, s, () => TareaInspeccionScreen(tarea: tareaInspeccion()));
+      await tocar(t, find.text('Finalizar labor'));
+      expect(find.text('Inspección sin hallazgos'), findsNothing);
+      expect(find.text('Sin hallazgos: las plantas quedan como sanas.'), findsOneWidget);
+    });
+
+    testWidgets('con eventos en la labor no pide la foto del lote', (t) async {
+      final s = Servidor()
+        ..afectaciones = [
+          afectacionJson(estado: 'RESUELTA', eventos: [
+            {'id': 9, 'tipo_evento': 'SEGUIMIENTO', 'tarea_id': 39, 'resultado': 'CONTROLADA', 'estado': 'REGISTRADO'},
+          ]),
+        ]
+        ..tarea39 = {'id': 39, 'estado': 'PENDIENTE', 'fotos_minimas': 1, 'fotos_faltantes': 0};
+      await abrir(t, s, () => TareaInspeccionScreen(tarea: tareaInspeccion()));
+      await tocar(t, find.text('Finalizar labor'));
+      expect(find.text('Inspección sin hallazgos'), findsNothing);
     });
 
     testWidgets('con la reinspección hecha sí finaliza', (t) async {

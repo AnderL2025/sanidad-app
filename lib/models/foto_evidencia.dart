@@ -6,6 +6,10 @@ class EstadoFoto {
   static const rechazada = 'rechazada'; // el ERP la rechazó (400, 403, 409, 413, 415, 422): no se reintenta
 }
 
+/// DEF-22: `evento_local_id` de la foto del lote de una labor (no hay evento). Así no hace falta otra columna.
+const prefijoFotoDeLabor = 'labor:';
+String eventoLocalDeLabor(int tareaId) => '$prefijoFotoDeLabor$tareaId';
+
 /// Foto de evidencia tomada en el teléfono y aún no subida al ERP. Se guarda en SQLite y el archivo en la
 /// carpeta privada de la app, así sobrevive a que se cierre la app. Se borra solo al recibir 200 o 201.
 class FotoPendiente {
@@ -38,6 +42,9 @@ class FotoPendiente {
   final String descripcion; // «Detección · F3 · C4»: para mostrarla en Pendientes
 
   bool get rechazada => estado == EstadoFoto.rechazada;
+
+  /// DEF-22: foto del lote de una inspección sin hallazgos. No pertenece a ningún evento: se sube con `tarea_id`.
+  bool get esDeLabor => eventoLocalId.startsWith(prefijoFotoDeLabor);
 
   Map<String, Object?> aFila() => {
         'uuid': uuid,

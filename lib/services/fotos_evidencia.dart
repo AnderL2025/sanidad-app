@@ -83,16 +83,35 @@ AccionFoto accionPara(int codigo) {
   return AccionFoto.reintentar; // 401, 404, 408, 429, 5xx y cualquier otro: mejor esperar que perder la foto
 }
 
-/// Mensaje en español de un rechazo, para el estudiante.
-String mensajeRechazoFoto(int codigo) => switch (codigo) {
+/// Mensaje en español de un rechazo, para el estudiante. [deLabor]: foto del lote de una labor (DEF-22).
+String mensajeRechazoFoto(int codigo, {bool deLabor = false}) => switch (codigo) {
       400 => 'El servidor no aceptó los datos de la foto. Avisa al docente.',
+      403 when deLabor => 'Solo el estudiante asignado a esta labor puede subir la foto del lote.',
       403 => 'No puedes subir fotos a un registro de otra persona.',
       409 => 'Ese registro ya no acepta fotos: fue anulado (las fotos anteriores quedan en el historial).',
       413 => 'La foto pesa más de 5 MB y el servidor no la acepta.',
       415 => 'El archivo no es una imagen válida.',
+      422 when deLabor => 'Esta labor ya tiene $maximoFotosPorEvento fotos, que es el máximo por labor.',
       422 => 'Ese registro ya tiene $maximoFotosPorEvento fotos visibles, que es el máximo.',
       _ => 'El servidor rechazó la foto (error $codigo).',
     };
+
+/// Campos de `POST /agronomia/evidencias` para una foto de la cola. Contrato: `afectacion_evento_id` para la foto de
+/// un evento; DEF-22: `tarea_id` (y nunca los dos, da 400) para la foto del lote de una inspección sin hallazgos.
+Map<String, String> camposDeSubida(FotoPendiente f) => {
+      'uuid': f.uuid,
+      if (f.esDeLabor) 'tarea_id': '${f.tareaId}' else 'afectacion_evento_id': '${f.eventoId}',
+      'tomada_en': f.tomadaEn,
+    };
+
+/// DEF-22: ¿hay que pedir la foto del lote antes de finalizar? Solo si la labor no tiene ningún evento (si tiene, el
+/// mínimo se cumple con sus fotos) y al ERP aún le falta alguna que no esté ya en el teléfono. Sin el dato del ERP
+/// (sin conexión) se pide si no hay ninguna foto del lote en camino.
+bool necesitaFotoDelLote({required int eventos, required int? faltantesErp, required int fotosLoteEnCola}) {
+  if (eventos > 0) return false;
+  if (faltantesErp == null) return fotosLoteEnCola == 0;
+  return faltantesErp - fotosLoteEnCola > 0;
+}
 
 /// DEF-14: aviso para una foto que se reintentará, cuando el motivo no es del estudiante (contrato: 503 = «avisar»).
 /// Null si no hay nada que decir (404 sin señal, 429, cortes de red).
@@ -307,7 +326,8 @@ class FotosEvidencia {
       await _local.reiniciarFotosEnviando(u.id);
       final ahora = DateTime.now();
       for (final f in await _local.fotosDe(u.id)) {
-        if (f.rechazada || f.eventoId == null) continue;
+        // DEF-22: la foto del lote no espera ningún evento: entra a subir de inmediato con su tarea_id.
+        if (f.rechazada || (f.eventoId == null && !f.esDeLabor)) continue;
         if (tareaId != null && f.tareaId != tareaId) continue;
         if (eventoId != null && f.eventoId != eventoId) continue;
         if (!forzar && f.proximoIntento != null && f.proximoIntento!.isAfter(ahora)) continue;
@@ -334,11 +354,7 @@ class FotosEvidencia {
     }
     await _local.actualizarFoto(f.uuid, estado: EstadoFoto.enviando);
     try {
-      final res = await _erp.subirArchivo('/evidencias', campoArchivo: 'archivo', rutaArchivo: f.ruta, campos: {
-        'uuid': f.uuid,
-        'afectacion_evento_id': '${f.eventoId}',
-        'tomada_en': f.tomadaEn,
-      });
+      final res = await _erp.subirArchivo('/evidencias', campoArchivo: 'archivo', rutaArchivo: f.ruta, campos: camposDeSubida(f));
       var accion = accionPara(res.statusCode);
       // DEF-20: con la contraseña temporal el ERP da 403 a todo; no es «registro de otra persona»: la foto espera y se
       // lleva al usuario a cambiar la contraseña.
@@ -353,7 +369,7 @@ class FotosEvidencia {
             await File(f.ruta).delete();
           } catch (_) {}
         case AccionFoto.rechazada:
-          final msg = mensajeRechazoFoto(res.statusCode);
+          final msg = mensajeRechazoFoto(res.statusCode, deLabor: f.esDeLabor);
           await _local.actualizarFoto(f.uuid, estado: EstadoFoto.rechazada, error: msg, sumarIntento: true);
           ultimoRechazo.value = '${f.descripcion.isEmpty ? 'Foto' : 'Foto de ${f.descripcion}'}: $msg';
         case AccionFoto.reintentar:

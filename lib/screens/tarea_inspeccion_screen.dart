@@ -1,6 +1,8 @@
+import 'dart:math' show max;
 import '../utils/planta.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/afectacion_enfermedad.dart';
+import '../models/foto_evidencia.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
 import '../models/registro_pendiente.dart';
@@ -14,12 +16,13 @@ import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dialogo_eliminar.dart';
 import '../widgets/error_reintentar.dart';
+import '../widgets/seccion_fotos.dart';
 import '../widgets/seccion_info.dart';
 import 'registrar_afectacion_screen.dart';
 import 'registrar_seguimiento_screen.dart';
 
 class _Datos {
-  _Datos(this.lote, this.plantas, this.afectaciones, this.detectadas, this.pendientes, this.hallazgosEnCola, this.fotosFaltan);
+  _Datos(this.lote, this.plantas, this.afectaciones, this.detectadas, this.pendientes, this.hallazgosEnCola, this.fotosFaltan, this.faltantesErp, this.fotosLoteEnCola);
   final Lote lote;
   final List<Planta> plantas; // las de la tarea, o todas las del lote
   final List<AfectacionEnfermedad> afectaciones; // a reinspeccionar en esta tarea
@@ -27,6 +30,8 @@ class _Datos {
   final List<RegistroPendiente> pendientes; // lo de esta labor que aún no llega al servidor
   final int hallazgosEnCola;
   final int fotosFaltan; // DEF-19: fotos que pide el ERP para cerrar, sin contar las que esperan en el teléfono
+  final int? faltantesErp; // `fotos_faltantes` recién pedido al ERP (null = sin respuesta)
+  final int fotosLoteEnCola; // DEF-22: fotos del lote de esta labor que esperan en el teléfono
 }
 
 /// Tarea «Inspeccion Fitosanitaria». Sirve para inspeccionar (una DETECCION por planta afectada;
@@ -57,8 +62,31 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
     final delLote = r[2] as List<AfectacionEnfermedad>;
     final pendientes = (await _sanidad.obtenerPendientes()).where((p) => p.tareaId == _t.id).toList();
     final hallazgos = pendientes.where((p) => p.esDeteccion).length;
-    final fotosFaltan = await _erp.fotosQueFaltan(_t);
-    return _Datos(lote, plantas, afectacionesDeTarea(_t, delLote), delLote.where((a) => a.tareaId == _t.id && a.idLocal == null).length, pendientes, hallazgos, fotosFaltan);
+    // Solo con el dato recién pedido al ERP: el de la lista guardada puede ser viejo.
+    final faltantesErp = await _erp.fotosFaltantes(_t.id);
+    final fotosFaltan = fotosQueFaltanParaCerrar(faltantesErp: faltantesErp, enCola: await FotosEvidencia.instance.porSubirDeLabor(_t.id));
+    final fotosLote = (await FotosEvidencia.instance.enTelefono(eventoLocalId: eventoLocalDeLabor(_t.id))).where((f) => !f.rechazada).length;
+    return _Datos(lote, plantas, afectacionesDeTarea(_t, delLote), delLote.where((a) => a.tareaId == _t.id && a.idLocal == null).length, pendientes, hallazgos,
+        fotosFaltan, faltantesErp, fotosLote);
+  }
+
+  /// Eventos de esta labor: hallazgos y reinspecciones, enviados o en la cola.
+  int _eventosDeLabor(_Datos d) =>
+      d.detectadas + d.hallazgosEnCola + d.afectaciones.where((a) => a.eventoDeTarea(_t.id, tipo: 'SEGUIMIENTO') != null || _reinspeccionEnCola(d, a)).length;
+
+  bool _pideFotoDelLote(_Datos d) => necesitaFotoDelLote(eventos: _eventosDeLabor(d), faltantesErp: d.faltantesErp, fotosLoteEnCola: d.fotosLoteEnCola);
+
+  /// DEF-22: inspección sin hallazgos. El contrato (28/11) pide una foto del lote, subida con `tarea_id`, como
+  /// constancia de que el lote se revisó. Devuelve true si el estudiante la tomó (ya queda en la cola del teléfono).
+  Future<bool> _pedirFotoDelLote(_Datos d) async {
+    final minimo = max(1, (d.faltantesErp ?? 1) - d.fotosLoteEnCola);
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _HojaFotoDelLote(tarea: _t, lote: d.lote, minimo: minimo),
+    );
+    return ok == true;
   }
 
   Future<void> _recargar() async {
@@ -105,16 +133,31 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
   /// Si la labor es de todo el lote se piden igual, y finalizar con alguna pendiente exige
   /// una confirmación explícita.
   Future<void> _finalizar(_Datos d) async {
-    // DEF-19: si al ERP le faltan fotos de esta labor (y no están en camino), se avisa antes en vez de dejar que falle.
-    final avisoFotos = avisoFotosLabor(d.fotosFaltan);
-    if (avisoFotos != null) {
-      setState(() => _error = '$avisoFotos Toma la foto al registrar la afectación o la reinspección.');
-      return;
-    }
     final faltan = d.afectaciones.where((a) => _sinReinspeccionar(d, a)).length;
     final nFaltan = '$faltan ${faltan == 1 ? 'afectación activa' : 'afectaciones activas'}';
     if (faltan > 0 && !_t.todoElLote) {
       setState(() => _error = 'Falta reinspeccionar $nFaltan.');
+      return;
+    }
+    // DEF-22: sin ningún evento en la labor, la foto del lote es la evidencia (y la hoja sirve de confirmación).
+    // Con afectaciones sin reinspeccionar en una labor de todo el lote, primero se confirma eso.
+    if (_pideFotoDelLote(d)) {
+      final sigue = faltan == 0 ||
+          await confirmarAccion(
+            context,
+            titulo: '¿Finalizar sin reinspeccionar todo?',
+            mensaje: 'Quedan $nFaltan del lote sin reinspeccionar.',
+            confirmar: 'Finalizar igual',
+            icono: Icons.warning_amber_rounded,
+            peligro: true,
+          );
+      if (sigue && mounted && await _pedirFotoDelLote(d) && mounted) await _enviarFinalizar(d);
+      return;
+    }
+    // DEF-19: si al ERP le faltan fotos de esta labor (y no están en camino), se avisa antes en vez de dejar que falle.
+    final avisoFotos = avisoFotosLabor(d.fotosFaltan);
+    if (avisoFotos != null) {
+      setState(() => _error = '$avisoFotos Toma la foto al registrar la afectación o la reinspección.');
       return;
     }
     final hallazgos = d.detectadas + d.hallazgosEnCola;
@@ -138,6 +181,11 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
             icono: Icons.task_alt,
           );
     if (!seguro || !mounted) return;
+    await _enviarFinalizar(d);
+  }
+
+  /// Sube las fotos de la labor y la finaliza; sin conexión (o con algo de la labor aún en la cola) queda en la cola.
+  Future<void> _enviarFinalizar(_Datos d) async {
     setState(() {
       _finalizando = true;
       _error = null;
@@ -250,7 +298,10 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
             decoration: BoxDecoration(color: AppColors.dangerSoft, borderRadius: BorderRadius.circular(10)),
             child: Semantics(liveRegion: true, child: Text(_error!, style: const TextStyle(color: AppColors.danger))),
           ),
-        if (avisoFotosLabor(d.fotosFaltan) case final aviso?)
+        if (_pideFotoDelLote(d)
+                ? 'Sin hallazgos: al finalizar se pide una foto del lote como constancia de la revisión.'
+                : avisoFotosLabor(d.fotosFaltan)
+            case final aviso?)
           Padding(
             padding: const EdgeInsets.only(top: 16),
             child: Row(children: [
@@ -306,6 +357,76 @@ class _TarjetaAfectacion extends StatelessWidget {
         else
           OutlinedButton(onPressed: onReinspeccionar, child: const Text('Registrar reinspección')),
       ]),
+    );
+  }
+}
+
+/// DEF-22: hoja para la foto del lote de una inspección sin hallazgos. Usa la misma sección de fotos que los eventos
+/// (cámara, 1600 px, uuid por foto). Al guardar, las fotos quedan en la cola del teléfono con el `tarea_id` de la labor
+/// (sin evento) y la pantalla sigue con «finalizar». Si se cierra sin guardar, las fotos tomadas se borran.
+class _HojaFotoDelLote extends StatefulWidget {
+  const _HojaFotoDelLote({required this.tarea, required this.lote, required this.minimo});
+  final TareaSanidad tarea;
+  final Lote lote;
+  final int minimo;
+
+  @override
+  State<_HojaFotoDelLote> createState() => _HojaFotoDelLoteState();
+}
+
+class _HojaFotoDelLoteState extends State<_HojaFotoDelLote> {
+  final _fotos = FotosFormulario();
+  bool _guardando = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _fotos.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    setState(() => _guardando = true);
+    try {
+      await _fotos.encolar(
+        eventoLocalId: eventoLocalDeLabor(widget.tarea.id),
+        tareaId: widget.tarea.id,
+        descripcion: 'Foto del lote · ${widget.lote.nombreLote}',
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'No se pudo guardar la foto en el teléfono. Inténtalo de nuevo.');
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        child: ListenableBuilder(
+          listenable: _fotos,
+          builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            const Text('Inspección sin hallazgos', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.primary)),
+            const SizedBox(height: 6),
+            Text(
+              'No registraste afectaciones: las plantas de ${widget.lote.nombreLote} quedan como sanas. '
+              'Toma una foto del lote como constancia de la revisión; con ella se cierra la labor.',
+              style: const TextStyle(fontSize: 13, height: 1.35),
+            ),
+            SeccionFotos(control: _fotos, minimo: widget.minimo, habilitado: !_guardando, onError: (m) => setState(() => _error = m)),
+            if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: const TextStyle(color: AppColors.danger))),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: _guardando || _fotos.fotos.length < widget.minimo ? null : _guardar,
+              icon: const Icon(Icons.task_alt),
+              label: Text(_guardando ? 'Guardando...' : 'Guardar foto y finalizar'),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 }

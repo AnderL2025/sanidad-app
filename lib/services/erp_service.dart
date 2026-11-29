@@ -128,14 +128,6 @@ class ErpService {
     }
   }
 
-  /// DEF-19: lo que de verdad falta para cerrar la labor, contando las fotos que esperan en el teléfono. Solo con el
-  /// dato recién pedido al ERP: el de la lista guardada puede ser viejo (una foto ya subida) y sin red finalizar va a la
-  /// cola, que trata el 422 por su cuenta.
-  Future<int> fotosQueFaltan(TareaSanidad tarea) async => fotosQueFaltanParaCerrar(
-        faltantesErp: await fotosFaltantes(tarea.id),
-        enCola: await _fotosPorSubir(tarea.id),
-      );
-
   Future<Map?> _tarea(int tareaId) async {
     final r = await _erp.get('/tareas/$tareaId', usarCache: false);
     final t = r is Map ? (r['tarea'] ?? r['data'] ?? r) : null;
