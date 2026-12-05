@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import '../config/api_config.dart';
 import 'api_client.dart' show ApiClient;
 import 'cliente_http.dart';
 import 'almacenamiento_local.dart';
 import 'cambios.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show MediaType;
 import 'auth_service.dart';
 
 class CatalogoException implements Exception {
@@ -54,6 +56,27 @@ class FichaCatalogo {
     this.imagenUrl,
     this.estado = 'ACTIVO',
   });
+
+  /// La misma ficha con otra imagen oficial (p. ej. null después de quitarla).
+  FichaCatalogo conImagen(String? url) => FichaCatalogo(
+        id: id,
+        tipo: tipo,
+        codigo: codigo,
+        nombreComun: nombreComun,
+        nombreCientifico: nombreCientifico,
+        clasificacion: clasificacion,
+        nivelImportancia: nivelImportancia,
+        descripcion: descripcion,
+        sintomas: sintomas,
+        organosAfectados: organosAfectados,
+        condicionesFavorables: condicionesFavorables,
+        ingredienteActivo: ingredienteActivo,
+        dosis: dosis,
+        modoUso: modoUso,
+        relacionados: relacionados,
+        imagenUrl: url,
+        estado: estado,
+      );
 
   static List<String> _strs(dynamic v) => (v as List?)?.map((e) => e.toString()).toList() ?? [];
 
@@ -220,6 +243,42 @@ class CatalogoService {
         final r = await _conRefresco(() async => ClienteHttp.instancia.delete(Uri.parse('$_base/$ruta/$id'), headers: await _headers()).timeout(_timeout));
         _procesar(r);
       });
+
+  /// Una imagen de 200–400 KB con mala señal puede tardar.
+  static const Duration _esperaImagen = Duration(seconds: 60);
+
+  /// Sube (o reemplaza) la imagen oficial de la ficha: solo DOCENTE/ADMINISTRADOR (el servidor lo exige).
+  /// [jpeg] ya viene comprimida desde el teléfono. Devuelve la ficha con su `imagenUrl` nueva.
+  Future<FichaCatalogo> subirImagen(String ruta, int id, Uint8List jpeg) => _escribir(() async {
+        // La petición se arma en cada intento: tras renovar la sesión (401) lleva el token nuevo.
+        final r = await _conRefresco(() async {
+          final token = await AuthService.instance.obtenerToken();
+          final req = http.MultipartRequest('POST', Uri.parse('$_base/$ruta/$id/imagen'))
+            ..headers.addAll({if (token != null) 'Authorization': 'Bearer $token'})
+            ..files.add(http.MultipartFile.fromBytes('archivo', jpeg, filename: 'imagen.jpg', contentType: MediaType('image', 'jpeg')));
+          return http.Response.fromStream(await ClienteHttp.instancia.send(req).timeout(_esperaImagen));
+        });
+        return FichaCatalogo.fromJson(_procesar(r));
+      });
+
+  /// Quita la imagen oficial de la ficha (el servidor responde 204 aunque no tuviera).
+  Future<void> quitarImagen(String ruta, int id) => _escribir(() async {
+        final r = await _conRefresco(
+            () async => ClienteHttp.instancia.delete(Uri.parse('$_base/$ruta/$id/imagen'), headers: await _headers()).timeout(_timeout));
+        _procesar(r);
+      });
+
+  /// Descarga una imagen del catálogo con la sesión (la carpeta del servidor no es pública). [imagenUrl] es la ruta que
+  /// trae la ficha (`/api/v1/catalogo/imagenes/…`): se arma con el servidor de Sanidad, nunca con otro.
+  Future<Uint8List> descargarImagen(String imagenUrl) async {
+    final url = Uri.parse(ApiConfig.sanidadBase).resolve(imagenUrl);
+    final r = await _conRefresco(() async {
+      final token = await AuthService.instance.obtenerToken();
+      return ClienteHttp.instancia.get(url, headers: {if (token != null) 'Authorization': 'Bearer $token'}).timeout(_esperaImagen);
+    });
+    if (r.statusCode != 200 || r.bodyBytes.isEmpty) throw CatalogoException('No se pudo descargar la imagen (error ${r.statusCode})');
+    return r.bodyBytes;
+  }
 
   /// Tratamientos que aplican a una enfermedad o plaga.
   Future<List<FichaCatalogo>> tratamientosDe(String ruta, int id) async {

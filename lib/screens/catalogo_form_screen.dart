@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import '../models/tipo_catalogo.dart';
 import '../services/catalogo_service.dart';
@@ -11,7 +11,7 @@ const _niveles = ['Bajo', 'Medio', 'Medio - Alto', 'Alto', 'Muy alto'];
 
 /// Crear o editar una ficha. Guarda en la BD vía POST/PATCH `/catalogo/<ruta>`
 /// (solo DOCENTE/ADMIN: lo exige el backend). Devuelve la ficha guardada.
-/// La foto es opcional y se guarda solo en este teléfono.
+/// La imagen oficial es opcional: se comprime en el teléfono y se sube al servidor después de guardar la ficha.
 class CatalogoFormScreen extends StatefulWidget {
   final TipoCatalogo tipo;
   final FichaCatalogo? ficha;
@@ -27,8 +27,8 @@ class _CatalogoFormScreenState extends State<CatalogoFormScreen> {
   String? _nivel;
   late List<String> _sintomas, _organos, _condiciones;
 
-  // Foto: [_fotoNueva] es una elegida y aún no guardada; [_quitarFoto] pide borrar la existente.
-  String? _fotoNueva;
+  // Imagen oficial: [_fotoNueva] es una elegida (ya comprimida) y aún no subida; [_quitarFoto] pide quitar la existente.
+  Uint8List? _fotoNueva;
   bool _quitarFoto = false;
 
   // Tratamientos: a qué enfermedades/plagas aplica
@@ -100,7 +100,7 @@ class _CatalogoFormScreenState extends State<CatalogoFormScreen> {
         _sucio = true;
       });
     } catch (_) {
-      _aviso('No se pudo abrir la galería.');
+      _aviso('No se pudo abrir o procesar la imagen. Prueba con otra foto.');
     }
   }
 
@@ -152,17 +152,32 @@ class _CatalogoFormScreenState extends State<CatalogoFormScreen> {
       final guardada = _editando
           ? await CatalogoService.instance.editar(widget.tipo.ruta, widget.ficha!.id, body)
           : await CatalogoService.instance.crear(widget.tipo.ruta, body);
-      // La ficha ya está en la BD; la foto es local y no debe impedir cerrar con éxito.
+      // La ficha ya está en la BD: si la imagen falla, se avisa y se cierra igual (se puede subir desde el detalle).
+      var resultado = guardada;
       try {
         if (_fotoNueva != null) {
-          await ImagenLocal.instance.guardar(widget.tipo.tipoApi, guardada.codigo, _fotoNueva!);
-        } else if (_quitarFoto) {
-          await ImagenLocal.instance.quitar(widget.tipo.tipoApi, guardada.codigo);
+          resultado = await CatalogoService.instance.subirImagen(widget.tipo.ruta, guardada.id, _fotoNueva!);
+          if (resultado.imagenUrl != null) await ImagenLocal.instance.guardarBytes(resultado.imagenUrl!, _fotoNueva!);
+        } else if (_quitarFoto && guardada.imagenUrl != null) {
+          await CatalogoService.instance.quitarImagen(widget.tipo.ruta, guardada.id);
+          await ImagenLocal.instance.olvidarFicha(widget.tipo, guardada.id);
+          resultado = guardada.conImagen(null);
         }
-      } catch (_) {}
+      } catch (e) {
+        if (mounted) {
+          await showDialog<void>(
+            context: context,
+            builder: (c) => AlertDialog(
+              title: const Text('La ficha se guardó, la imagen no'),
+              content: Text('$e\n\nPuedes intentarlo de nuevo desde el detalle de la ficha, en el botón de imagen.'),
+              actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Entendido'))],
+            ),
+          );
+        }
+      }
       if (!mounted) return;
       _sucio = false;
-      Navigator.pop(context, guardada);
+      Navigator.pop(context, resultado);
     } catch (e) {
       if (!mounted) return;
       setState(() => _guardando = false);
@@ -260,16 +275,15 @@ class _CatalogoFormScreenState extends State<CatalogoFormScreen> {
 
   Widget _bloqueFoto() {
     final t = widget.tipo;
-    final codigo = widget.ficha?.codigo ?? '';
-    final hayExistente = _editando && ImagenLocal.instance.rutaDe(t.tipoApi, codigo) != null && !_quitarFoto;
+    final hayExistente = _editando && widget.ficha!.imagenUrl != null && !_quitarFoto;
     Widget imagen;
     if (_fotoNueva != null) {
       imagen = ClipRRect(
         borderRadius: BorderRadius.circular(16),
-        child: Image.file(File(_fotoNueva!), width: 96, height: 96, fit: BoxFit.cover, cacheWidth: 288),
+        child: Image.memory(_fotoNueva!, width: 96, height: 96, fit: BoxFit.cover, cacheWidth: 288),
       );
     } else if (hayExistente) {
-      imagen = FichaImagen(tipo: t, codigo: codigo, ancho: 96, alto: 96, radio: 16, cacheWidth: 288);
+      imagen = FichaImagen(tipo: t, imagenUrl: widget.ficha!.imagenUrl, ancho: 96, alto: 96, radio: 16, cacheWidth: 288);
     } else {
       imagen = Container(
         width: 96,
@@ -288,9 +302,9 @@ class _CatalogoFormScreenState extends State<CatalogoFormScreen> {
         const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Foto (opcional)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+            const Text('Imagen (opcional)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
             const SizedBox(height: 2),
-            const Text('Se guarda solo en este teléfono, no en la base de datos.',
+            const Text('Se sube al servidor y la verán todos en la ficha. Usa fotos propias o de uso permitido.',
                 style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
             const SizedBox(height: 6),
             Wrap(spacing: 8, children: [

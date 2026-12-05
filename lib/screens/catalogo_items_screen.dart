@@ -407,7 +407,7 @@ class _FichaCard extends StatelessWidget {
           ),
           child: Row(
             children: [
-              FichaImagen(tipo: tipo, codigo: f.codigo, ancho: 64, alto: 64, radio: 12, cacheWidth: 192),
+              FichaImagen(tipo: tipo, imagenUrl: f.imagenUrl, ancho: 64, alto: 64, radio: 12, cacheWidth: 192),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import '../models/tipo_catalogo.dart';
 import '../services/catalogo_service.dart';
@@ -8,8 +9,8 @@ import '../widgets/ficha_imagen.dart';
 import '../widgets/nivel_badge.dart';
 import 'catalogo_form_screen.dart';
 
-/// Detalle de una ficha. Cualquier usuario puede ponerle una foto desde su galería
-/// (solo se guarda en su teléfono). Editar / Eliminar: solo DOCENTE y ADMIN.
+/// Detalle de una ficha. La imagen oficial la pone, cambia o quita solo DOCENTE o ADMIN (desde la galería; se sube al
+/// servidor y la ven todos). El estudiante solo la ve. Editar / Eliminar: solo DOCENTE y ADMIN.
 /// Al eliminar (definitivo, con confirmación) la pantalla se cierra devolviendo la ficha eliminada.
 class CatalogoDetalleScreen extends StatefulWidget {
   final TipoCatalogo tipo;
@@ -26,10 +27,11 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
   late FichaCatalogo _f = widget.ficha;
   Future<List<FichaCatalogo>>? _relacionadas;
   bool _ocupado = false;
+  bool _subiendo = false;
 
   TipoCatalogo get _t => widget.tipo;
   bool get _esTratamiento => _t == TipoCatalogo.tratamiento;
-  bool get _tieneFoto => ImagenLocal.instance.rutaDe(_t.tipoApi, _f.codigo) != null;
+  bool get _tieneImagen => _f.imagenUrl != null;
 
   @override
   void initState() {
@@ -57,30 +59,69 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
     m.showSnackBar(SnackBar(content: Text(texto)));
   }
 
-  Future<void> _elegirFoto() async {
+  /// Solo docente/administrador: elige de la galería, comprime (1200 px, JPEG 80) y sube.
+  Future<void> _elegirImagen() async {
+    if (!widget.puedeEditar || _subiendo) return;
+    Uint8List? jpeg;
     try {
-      final origen = await ImagenLocal.instance.elegirDeGaleria();
-      if (origen == null) return;
-      final ok = await ImagenLocal.instance.guardar(_t.tipoApi, _f.codigo, origen);
-      if (!mounted) return;
-      if (ok == null) {
-        _aviso('No se pudo guardar la foto en este dispositivo.');
-      } else {
-        setState(() {});
-        _aviso('Foto guardada en este dispositivo');
-      }
+      jpeg = await ImagenLocal.instance.elegirDeGaleria();
     } catch (_) {
-      _aviso('No se pudo abrir la galería.');
+      _aviso('No se pudo abrir o procesar la imagen. Prueba con otra foto.');
+      return;
+    }
+    if (jpeg != null) await _subir(jpeg);
+  }
+
+  Future<void> _subir(Uint8List jpeg) async {
+    if (!mounted) return;
+    setState(() => _subiendo = true);
+    try {
+      final nueva = await _svc.subirImagen(_t.ruta, _f.id, jpeg);
+      if (nueva.imagenUrl != null) await ImagenLocal.instance.guardarBytes(nueva.imagenUrl!, jpeg);
+      if (!mounted) return;
+      setState(() {
+        _f = nueva;
+        _subiendo = false;
+      });
+      _aviso('Imagen guardada. Todos la verán en la ficha.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _subiendo = false);
+      final m = ScaffoldMessenger.of(context);
+      m.hideCurrentSnackBar();
+      m.showSnackBar(SnackBar(
+        content: Text('No se pudo subir la imagen. ${e.toString()}'),
+        duration: const Duration(seconds: 8),
+        action: SnackBarAction(label: 'Reintentar', onPressed: () => _subir(jpeg)),
+      ));
     }
   }
 
-  Future<void> _quitarFoto() async {
+  Future<void> _quitarImagen() async {
+    if (!widget.puedeEditar) return;
     if (!await confirmarAccion(context,
-        titulo: '¿Quitar la foto?', mensaje: 'Se borrará de este teléfono.', confirmar: 'Quitar', icono: Icons.hide_image_outlined, peligro: true)) {
+        titulo: '¿Quitar la imagen?',
+        mensaje: 'Dejará de verse en esta ficha para todos los usuarios.',
+        confirmar: 'Quitar',
+        icono: Icons.hide_image_outlined,
+        peligro: true)) {
       return;
     }
-    await ImagenLocal.instance.quitar(_t.tipoApi, _f.codigo);
-    if (mounted) setState(() {});
+    setState(() => _subiendo = true);
+    try {
+      await _svc.quitarImagen(_t.ruta, _f.id);
+      await ImagenLocal.instance.olvidarFicha(_t, _f.id);
+      if (!mounted) return;
+      setState(() {
+        _f = _f.conImagen(null);
+        _subiendo = false;
+      });
+      _aviso('Imagen quitada');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _subiendo = false);
+      _aviso(e.toString());
+    }
   }
 
   Future<void> _editar() async {
@@ -208,31 +249,34 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
           IconButton(tooltip: 'Editar', icon: const Icon(Icons.edit_outlined), onPressed: _editar),
         if (widget.puedeEditar)
           IconButton(tooltip: 'Eliminar', icon: const Icon(Icons.delete_outline), onPressed: _eliminar),
-        PopupMenuButton<String>(
-          tooltip: 'Foto',
-          onSelected: (v) {
-            switch (v) {
-              case 'foto':
-                _elegirFoto();
-              case 'quitar_foto':
-                _quitarFoto();
-            }
-          },
-          itemBuilder: (_) => [
-            PopupMenuItem(value: 'foto', child: Text(_tieneFoto ? 'Cambiar foto' : 'Agregar foto')),
-            if (_tieneFoto) const PopupMenuItem(value: 'quitar_foto', child: Text('Quitar foto')),
-          ],
-        ),
+        if (widget.puedeEditar)
+          PopupMenuButton<String>(
+            tooltip: 'Imagen',
+            enabled: !_subiendo,
+            icon: const Icon(Icons.image_outlined),
+            onSelected: (v) {
+              switch (v) {
+                case 'imagen':
+                  _elegirImagen();
+                case 'quitar_imagen':
+                  _quitarImagen();
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'imagen', child: Text(_tieneImagen ? 'Cambiar imagen' : 'Agregar imagen')),
+              if (_tieneImagen) const PopupMenuItem(value: 'quitar_imagen', child: Text('Quitar imagen')),
+            ],
+          ),
       ],
       flexibleSpace: FlexibleSpaceBar(
         titlePadding: const EdgeInsetsDirectional.only(start: 56, end: 56, bottom: 14),
         title: Text(_f.nombreComun, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
         background: GestureDetector(
-          onTap: _elegirFoto,
+          onTap: widget.puedeEditar ? _elegirImagen : null,
           child: Stack(
             fit: StackFit.expand,
             children: [
-              FichaImagen(tipo: _t, codigo: _f.codigo, radio: 0, ancho: double.infinity, alto: 240, cacheWidth: 900),
+              FichaImagen(tipo: _t, imagenUrl: _f.imagenUrl, radio: 0, ancho: double.infinity, alto: 240, cacheWidth: 900),
               const DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -243,24 +287,37 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
                   ),
                 ),
               ),
-              Positioned(
-                right: 14,
-                bottom: 12,
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: const BoxDecoration(color: Color(0x99000000), shape: BoxShape.circle),
-                  child: Icon(_tieneFoto ? Icons.edit_outlined : Icons.add_a_photo_outlined, color: Colors.white, size: 20),
+              // El estudiante solo ve la imagen (o el ícono): sin botón de cámara ni invitación a agregar.
+              if (widget.puedeEditar && !_subiendo)
+                Positioned(
+                  right: 14,
+                  bottom: 12,
+                  child: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: const BoxDecoration(color: Color(0x99000000), shape: BoxShape.circle),
+                    child: Icon(_tieneImagen ? Icons.edit_outlined : Icons.add_a_photo_outlined, color: Colors.white, size: 20),
+                  ),
                 ),
-              ),
-              if (!_tieneFoto)
+              if (widget.puedeEditar && !_tieneImagen && !_subiendo)
                 const Positioned(
                   left: 0,
                   right: 0,
                   top: 158,
                   child: Text(
-                    'Toca para agregar una foto',
+                    'Toca para agregar una imagen',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              if (_subiendo)
+                const ColoredBox(
+                  color: Color(0x88000000),
+                  child: Center(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      CircularProgressIndicator(color: Colors.white),
+                      SizedBox(height: 10),
+                      Text('Subiendo imagen…', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                    ]),
                   ),
                 ),
             ],
@@ -344,7 +401,7 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   onTap: () => _abrirRelacionada(x),
-                  leading: FichaImagen(tipo: tipoDesdeApi(x.tipo), codigo: x.codigo, ancho: 40, alto: 40, radio: 10, cacheWidth: 120),
+                  leading: FichaImagen(tipo: tipoDesdeApi(x.tipo), imagenUrl: x.imagenUrl, ancho: 40, alto: 40, radio: 10, cacheWidth: 120),
                   title: Text(x.nombreComun, style: const TextStyle(fontWeight: FontWeight.w600)),
                   subtitle: Text(tipoDesdeApi(x.tipo).singular, style: const TextStyle(fontSize: 12)),
                   trailing: const Icon(Icons.chevron_right, size: 20),
