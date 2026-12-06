@@ -2,6 +2,7 @@ import 'dart:math' show max;
 import '../utils/planta.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/afectacion_enfermedad.dart';
+import '../models/estado_sanidad.dart';
 import '../models/foto_evidencia.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
@@ -392,7 +393,7 @@ class _TarjetaAfectacion extends StatelessWidget {
           ])
         else if (a.porTratar) ...[
           // DEF-23: lo que sigue es tratarla; la reinspección solo puede cerrarla como falsa alarma.
-          const Text('Por tratar: todavía no tiene tratamiento.', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.danger)),
+          Text('Por tratar: todavía no tiene tratamiento.', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: EstadoSanidad.porTratar.color)),
           const SizedBox(height: 8),
           OutlinedButton(onPressed: onTratar, child: const Text('Registrar tratamiento')),
           TextButton(onPressed: onReinspeccionar, child: const Text('Fue falsa alarma')),

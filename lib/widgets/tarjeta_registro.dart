@@ -1,6 +1,7 @@
 import '../utils/planta.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/afectacion_enfermedad.dart';
+import '../models/estado_sanidad.dart';
 import '../models/registro_pendiente.dart';
 import '../models/severidad.dart';
 import '../models/tipo_afectacion.dart';
@@ -240,12 +241,10 @@ class TarjetaRegistro extends StatelessWidget {
 
   Widget _estadoAfectacion() {
     final e = item.estadoAfectacion;
-    final (fg, bg, ic) = switch (e) {
-      'RESUELTA' => (AppColors.secondaryDark, AppColors.primarySoft, Icons.task_alt),
-      'EN_SEGUIMIENTO' => (const Color(0xFF1D4ED8), const Color(0xFFDBEAFE), Icons.track_changes),
-      _ => (const Color(0xFF92400E), const Color(0xFFFEF3C7), Icons.pending_actions),
-    };
-    return _Chip(icono: ic, texto: etiquetaEstadoAfectacion(e), fg: fg, bg: bg);
+    // COLOR-01: los colores salen de EstadoSanidad, igual que en la ficha de la planta y en las listas.
+    final s = estadoDeAfectacion(e);
+    if (s == null) return _Chip(icono: Icons.block, texto: etiquetaEstadoAfectacion(e), fg: AppColors.textMuted, bg: AppColors.surfaceTonal);
+    return _Chip(icono: s.icono, texto: etiquetaEstadoAfectacion(e), fg: s.color, bg: s.fondo);
   }
 
   Widget _estado() {

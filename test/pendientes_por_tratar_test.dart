@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show Color;
 import 'package:sanidad_uleam/models/afectacion_enfermedad.dart';
+import 'package:sanidad_uleam/models/estado_sanidad.dart';
 import 'package:sanidad_uleam/utils/pendientes.dart';
 
 import 'pantallas_test.dart' show afectacionJson, afectacionTratada;
@@ -24,6 +26,14 @@ void main() {
       {'id': 8, 'tipo_evento': 'TRATAMIENTO', 'tarea_id': 56, 'estado': 'ANULADO'},
     ]));
     expect(anulado.porTratar, isTrue);
+  });
+
+  // COLOR-01 (pruebas en teléfono del 06/12): «En seguimiento» salía ámbar en una pantalla y azul en otra.
+  test('COLOR-01: cada estado de afectación usa los colores de EstadoSanidad', () {
+    expect(estadoDeAfectacion('ABIERTA'), EstadoSanidad.porTratar);
+    expect(estadoDeAfectacion('EN_SEGUIMIENTO'), EstadoSanidad.enSeguimiento);
+    expect(estadoDeAfectacion('RESUELTA'), EstadoSanidad.resuelta);
+    expect(EstadoSanidad.enSeguimiento.color, const Color(0xFF92400E)); // ámbar
   });
 
   test('una resuelta nunca está por tratar', () {

@@ -22,6 +22,15 @@ EstadoSanidad estadoSanidad({required int abiertas, required int enSeguimiento, 
   return total > 0 ? EstadoSanidad.resuelta : EstadoSanidad.sana;
 }
 
+/// COLOR-01: el estado de UNA afectación con los mismos colores que el de la planta (antes la tarjeta del historial
+/// pintaba «En seguimiento» de azul y «Por tratar» de ámbar). Null si es otro (p. ej. ANULADA).
+EstadoSanidad? estadoDeAfectacion(String? e) => switch (e) {
+      'ABIERTA' => EstadoSanidad.porTratar,
+      'EN_SEGUIMIENTO' => EstadoSanidad.enSeguimiento,
+      'RESUELTA' => EstadoSanidad.resuelta,
+      _ => null,
+    };
+
 /// La misma regla desde los estados de cada afectación (ABIERTA, EN_SEGUIMIENTO, RESUELTA).
 EstadoSanidad estadoDesdeAfectaciones(Iterable<String?> estados) => estadoSanidad(
       abiertas: estados.where((e) => e == 'ABIERTA').length,

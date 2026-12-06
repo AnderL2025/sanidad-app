@@ -47,6 +47,10 @@ class _SanidadAppState extends State<SanidadApp> with WidgetsBindingObserver {
       navigatorKey: navegadorGlobal,
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
+      // A11Y-02: la app es solo en español; sin esto TalkBack y los textos de Material (Aceptar, calendario) salían en inglés.
+      locale: const Locale('es', 'EC'),
+      supportedLocales: const [Locale('es', 'EC'), Locale('es')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       builder: (context, hijo) => Column(children: [
         Expanded(child: hijo ?? const SizedBox.shrink()),
         const AvisoDatosLocales(),

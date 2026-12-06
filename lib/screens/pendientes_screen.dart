@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../models/estado_sanidad.dart';
 import '../models/severidad.dart';
 import '../models/tarea.dart';
 import '../services/cambios.dart';
@@ -107,13 +108,15 @@ class _PendientesScreenState extends State<PendientesScreen> {
         if (porTratar.isNotEmpty)
           SeccionInfo(
             titulo: 'Por tratar · ${porTratar.length}',
-            icono: Icons.warning_amber_rounded,
+            icono: EstadoSanidad.porTratar.icono,
+            color: EstadoSanidad.porTratar.color, // COLOR-01: los mismos colores del estado en toda la app
             hijo: Column(children: [for (final i in porTratar) _TarjetaPendiente(item: i, onAbrir: () => _abrir(i))]),
           ),
         if (reinspecciones.isNotEmpty)
           SeccionInfo(
             titulo: 'Reinspecciones pendientes · ${reinspecciones.length}',
-            icono: Icons.track_changes,
+            icono: EstadoSanidad.enSeguimiento.icono,
+            color: EstadoSanidad.enSeguimiento.color,
             hijo: Column(children: [for (final i in reinspecciones) _TarjetaPendiente(item: i, onAbrir: () => _abrir(i))]),
           ),
       ],
