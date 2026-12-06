@@ -16,7 +16,11 @@ import '../widgets/anona_mascota.dart';
 
 /// Chat con Anona, la asistente fitosanitaria del backend de Sanidad. Requiere conexión (no se guarda ni se encola nada).
 class ChatbotScreen extends StatefulWidget {
-  const ChatbotScreen({super.key, this.servicio, this.cargarLotes, this.reconocedor, this.envioAutomatico});
+  const ChatbotScreen({super.key, this.servicio, this.cargarLotes, this.reconocedor, this.envioAutomatico, this.loteInicial, this.preguntaInicial});
+
+  /// DEF-25: desde la ficha de una planta el chat se abre con su lote elegido y envía la pregunta sugerida tal cual.
+  final Lote? loteInicial;
+  final String? preguntaInicial;
 
   /// Para pruebas: servicio, carga de lotes y reconocedor de voz inyectables.
   final ChatbotService? servicio;
@@ -164,11 +168,24 @@ class _ChatbotScreenState extends State<ChatbotScreen> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final inicial = widget.loteInicial;
+    if (inicial != null) {
+      _lotes = [inicial];
+      _loteId = inicial.id;
+    }
     _cargarAjustesVoz();
-    _cargarSugerencias();
+    final pregunta = widget.preguntaInicial?.trim();
+    if (pregunta != null && pregunta.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _enviar(pregunta);
+      });
+    } else {
+      _cargarSugerencias();
+    }
     (widget.cargarLotes ?? () => SanidadService().obtenerLotes())()
         .then((l) {
-          if (mounted) setState(() => _lotes = l);
+          // El lote con que se abrió sigue elegido aunque la lista descargada no lo traiga.
+          if (mounted) setState(() => _lotes = [if (inicial != null && !l.any((x) => x.id == inicial.id)) inicial, ...l]);
         })
         .catchError((_) {
           // El selector de lote es opcional: sin lotes se pregunta sobre todo el cultivo.

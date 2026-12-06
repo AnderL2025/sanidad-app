@@ -14,6 +14,7 @@ import '../widgets/botones_barra.dart';
 import '../widgets/filtros_historial.dart';
 import '../widgets/seccion_info.dart';
 import '../widgets/tarjeta_registro.dart';
+import 'chatbot_screen.dart';
 import 'enfermedad_planta_screen.dart';
 
 /// Ficha de una planta. Separa dos cosas:
@@ -177,7 +178,8 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
     );
   }
 
-  /// Marcador del futuro asistente: muestra preguntas de ejemplo con el contexto de esta planta.
+  /// DEF-25: preguntas a Anona sobre la afectación más reciente de esta planta. Antes decía «Próximamente» aunque el
+  /// asistente ya existía; ahora cada pregunta abre el chat con el lote de la planta y se envía tal cual.
   Widget _asistente(GrupoEnfermedad g) {
     final preguntas = [
       '¿Cómo manejo ${g.nombre}?',
@@ -186,20 +188,14 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
       '¿Qué condiciones favorecen ${g.nombre}?',
     ];
     return SeccionInfo(
-      titulo: 'Asistente fitosanitario',
+      titulo: 'Pregúntale a Anona',
       icono: Icons.smart_toy_outlined,
       hijo: Panel(
         fondo: AppColors.surfaceTonal,
         borde: AppColors.surfaceTonal,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(8)),
-            child: const Text('Próximamente', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
-          ),
-          const SizedBox(height: 8),
           const Text(
-            'Pregunta sobre esta planta y recibe una respuesta basada en la base de conocimientos validada y en su historial.',
+            'Toca una pregunta: Anona responde con la base de conocimientos y los datos de este lote. Necesita conexión.',
             style: TextStyle(fontSize: 12.5, height: 1.35),
           ),
           const SizedBox(height: 10),
@@ -207,11 +203,10 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
             for (final q in preguntas)
               ActionChip(
                 label: Text(q, style: const TextStyle(fontSize: 12)),
-                onPressed: () {
-                  final m = ScaffoldMessenger.of(context);
-                  m.hideCurrentSnackBar();
-                  m.showSnackBar(const SnackBar(content: Text('El asistente fitosanitario estará disponible próximamente.')));
-                },
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => ChatbotScreen(loteInicial: widget.lote, preguntaInicial: q)),
+                ),
               ),
           ]),
         ]),
