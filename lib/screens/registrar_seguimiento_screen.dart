@@ -131,8 +131,18 @@ class _RegistrarSeguimientoScreenState extends State<RegistrarSeguimientoScreen>
             ]),
           ),
           _titulo('Resultado *'),
+          // DEF-23: sin tratamiento, la única reinspección posible es cerrarla como falsa alarma.
+          if (_a.porTratar)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 6),
+              child: Text(
+                'Esta afectación todavía no tiene tratamiento: aquí solo puedes cerrarla como falsa alarma. '
+                'Si sigue, regístrale el tratamiento en su labor de tratamiento.',
+                style: TextStyle(fontSize: 12.5, color: AppColors.textMuted, height: 1.35),
+              ),
+            ),
           Wrap(spacing: 8, runSpacing: 4, children: [
-            for (final r in ResultadoSeguimiento.values)
+            for (final r in ResultadoSeguimiento.values.where((r) => !_a.porTratar || r == ResultadoSeguimiento.descartada))
               ChoiceChip(
                 label: Text(r.etiqueta),
                 selected: _resultado == r,

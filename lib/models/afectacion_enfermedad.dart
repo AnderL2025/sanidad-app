@@ -121,6 +121,11 @@ class AfectacionEnfermedad {
 
   bool get activa => estado == 'ABIERTA' || estado == 'EN_SEGUIMIENTO';
 
+  /// DEF-23: activa y sin ningún tratamiento vigente. Solo admite tratarla o cerrarla como falsa alarma (DESCARTADA);
+  /// el servidor rechaza cualquier otro seguimiento. También cubre las que quedaron EN_SEGUIMIENTO sin tratar antes
+  /// de la corrección.
+  bool get porTratar => activa && tratamientos == 0 && !eventos.any((e) => e.esTratamiento && e.estado != 'ANULADO');
+
   /// Último evento no anulado registrado en la tarea [tareaId] (de ese [tipo], si se indica).
   EventoAfectacion? eventoDeTarea(int tareaId, {String? tipo}) =>
       eventos.reversed.where((e) => e.tareaId == tareaId && e.estado != 'ANULADO' && (tipo == null || e.tipoEvento == tipo)).firstOrNull;

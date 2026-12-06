@@ -40,6 +40,12 @@ Map<String, dynamic> afectacionJson({int id = 4, int planta = 16, String estado 
       'eventos': eventos,
     };
 
+/// DEF-23: afectación ya tratada (en la labor 56), la única que admite cualquier resultado de reinspección.
+Map<String, dynamic> afectacionTratada({int id = 4}) => afectacionJson(id: id, estado: 'EN_SEGUIMIENTO', eventos: [
+      {'id': 8, 'tipo_evento': 'TRATAMIENTO', 'tarea_id': 56, 'insumo_id': 5, 'estado': 'REGISTRADO'},
+    ])
+      ..['tratamientos'] = 1;
+
 TareaSanidad tareaTratamiento() => TareaSanidad.fromJson({
       'id': 56,
       'lote_id': 1,
@@ -70,6 +76,7 @@ class Servidor {
   http.Response? Function(http.Request r)? rechazo;
   bool tareasCaidas = false; // el sistema de tareas no responde
   bool sanidadCaida = false; // el backend de Sanidad no responde
+  bool sinLaborDeTratamiento = false; // DEF-23: mis-tareas sin la labor de tratamiento 56
   Map<String, dynamic>? tarea39; // GET /agronomia/tareas/39 (null = 404, como un ERP que no responde ese dato)
 
   http.Response _json(dynamic d, [int c = 200]) => http.Response.bytes(utf8.encode(jsonEncode(d)), c, headers: {'content-type': 'application/json; charset=utf-8'});
@@ -92,7 +99,8 @@ class Servidor {
     }
     if (ruta.endsWith('/mis-tareas')) {
       return _json([
-        {'id': 56, 'lote_id': 1, 'lote': 'Lote 1', 'tipo': 'Tratamiento Fitosanitario', 'app_registro': 'SANIDAD', 'estado': 'PENDIENTE', 'observacion': 'Tratamiento del perforador', 'fecha_fin': '2026-10-28', 'plantas': [{'id': 16, 'codigo_planta': 'T001-L1-F03C04'}]},
+        if (!sinLaborDeTratamiento)
+          {'id': 56, 'lote_id': 1, 'lote': 'Lote 1', 'tipo': 'Tratamiento Fitosanitario', 'app_registro': 'SANIDAD', 'estado': 'PENDIENTE', 'observacion': 'Tratamiento del perforador', 'fecha_fin': '2026-10-28', 'plantas': [{'id': 16, 'codigo_planta': 'T001-L1-F03C04'}]},
         {'id': 39, 'lote_id': 1, 'tipo': 'Inspeccion Fitosanitaria', 'app_registro': 'SANIDAD', 'estado': 'PENDIENTE', 'plantas': []},
         {'id': 70, 'lote_id': 1, 'tipo': 'Riego', 'app_registro': 'PRODUCCION', 'estado': 'PENDIENTE'},
       ]);
@@ -332,7 +340,7 @@ void main() {
 
     testWidgets('la reinspección sin red se guarda en el dispositivo', (t) async {
       final s = Servidor()..sanidadCaida = true;
-      await abrir(t, s, () => RegistrarSeguimientoScreen(afectacion: AfectacionEnfermedad.fromJson(afectacionJson()), tarea: tareaInspeccion()));
+      await abrir(t, s, () => RegistrarSeguimientoScreen(afectacion: AfectacionEnfermedad.fromJson(afectacionTratada()), tarea: tareaInspeccion()));
       await tocar(t, find.text('Mejoró'));
       await tocar(t, find.text('Guardar reinspección'));
       expect(s.enviados, isEmpty); // con el servidor caído no se pierde nada
@@ -444,7 +452,22 @@ void main() {
   });
 
   group('Reinspección', () {
-    AfectacionEnfermedad a() => AfectacionEnfermedad.fromJson(afectacionJson());
+    AfectacionEnfermedad a() => AfectacionEnfermedad.fromJson(afectacionTratada());
+
+    testWidgets('DEF-23: sin tratamiento solo se puede cerrar como falsa alarma', (t) async {
+      final s = Servidor();
+      await abrir(t, s, () => RegistrarSeguimientoScreen(afectacion: AfectacionEnfermedad.fromJson(afectacionJson()), tarea: tareaInspeccion()));
+      for (final r in ['Mejoró', 'Sin cambios', 'Empeoró', 'Controlada']) {
+        expect(find.text(r), findsNothing, reason: r);
+      }
+      expect(find.text('Descartada (falsa alarma)'), findsOneWidget);
+      expect(find.textContaining('todavía no tiene tratamiento'), findsOneWidget);
+      await tocar(t, find.text('Descartada (falsa alarma)'));
+      await tocar(t, find.text('Guardar reinspección'));
+      await t.tap(find.text('Cerrar'));
+      await t.pumpAndSettle();
+      expect(jsonDecode(s.enviados.single.body)['resultado'], 'DESCARTADA');
+    });
 
     testWidgets('exige resultado', (t) async {
       final s = Servidor();
@@ -473,11 +496,38 @@ void main() {
 
   group('Tarea de inspección', () {
     testWidgets('no finaliza mientras falte reinspeccionar una afectación de sus plantas', (t) async {
-      final s = Servidor();
+      final s = Servidor()..afectaciones = [afectacionTratada()];
       await abrir(t, s, () => TareaInspeccionScreen(tarea: tareaInspeccion()));
       await tocar(t, find.text('Finalizar labor'));
       expect(find.text('Falta reinspeccionar 1 afectación activa.'), findsOneWidget);
       expect(s.enviados, isEmpty);
+    });
+
+    testWidgets('DEF-23: una afectación ABIERTA ofrece «Registrar tratamiento», no la reinspección, y abre la labor de tratamiento', (t) async {
+      final s = Servidor(); // afectación 4 ABIERTA, sin tratamiento; mis-tareas trae el tratamiento 56 de la planta 16
+      await abrir(t, s, () => TareaInspeccionScreen(tarea: tareaInspeccion()));
+      expect(find.text('Registrar reinspección'), findsNothing);
+      expect(find.text('Fue falsa alarma'), findsOneWidget);
+      await tocar(t, find.text('Registrar tratamiento'));
+      expect(find.byType(RegistrarTratamientoScreen), findsOneWidget);
+    });
+
+    testWidgets('DEF-23: sin labor de tratamiento asignada lo explica', (t) async {
+      final s = Servidor()..sinLaborDeTratamiento = true;
+      await abrir(t, s, () => TareaInspeccionScreen(tarea: tareaInspeccion()));
+      await tocar(t, find.text('Registrar tratamiento'));
+      expect(find.byType(RegistrarTratamientoScreen), findsNothing);
+      expect(find.textContaining('no tienes asignada una labor de tratamiento'), findsOneWidget);
+    });
+
+    testWidgets('DEF-23: una afectación por tratar no impide finalizar la inspección', (t) async {
+      final s = Servidor()
+        ..afectaciones = [afectacionJson()]
+        ..tarea39 = {'id': 39, 'estado': 'PENDIENTE', 'fotos_minimas': 1, 'fotos_faltantes': 0};
+      await abrir(t, s, () => TareaInspeccionScreen(tarea: tareaInspeccion()));
+      await tocar(t, find.text('Finalizar labor'));
+      expect(find.textContaining('Falta reinspeccionar'), findsNothing);
+      expect(find.text('¿Finalizar labor?'), findsOneWidget);
     });
 
     testWidgets('caso del simulador: la afectación que detectó esta misma labor y luego se trató sí exige reinspección', (t) async {
@@ -504,7 +554,7 @@ void main() {
       final anterior = FotosEvidencia.instance;
       FotosEvidencia.instanciaDePrueba = _CamaraFalsa();
       addTearDown(() => FotosEvidencia.instanciaDePrueba = anterior);
-      final s = Servidor();
+      final s = Servidor()..afectaciones = [afectacionTratada()];
       await abrir(t, s, () => TareaInspeccionScreen(tarea: TareaSanidad.fromJson({'id': 39, 'lote_id': 1, 'tipo': 'Inspeccion Fitosanitaria', 'plantas': []})));
       expect(find.text('Labor de todo el lote: reinspecciona las activas antes de finalizar.'), findsOneWidget);
       await tocar(t, find.text('Finalizar labor'));

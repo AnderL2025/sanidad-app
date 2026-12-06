@@ -38,7 +38,9 @@ List<ItemPendiente> construirPendientes(
   final reinspecciones = <ItemPendiente>[];
 
   for (final a in afectaciones) {
-    if (a.estado == 'ABIERTA') {
+    // DEF-23: «por tratar» es no tener tratamiento vigente, no solo estar ABIERTA. Así vuelven a la lista las que un
+    // seguimiento sin tratamiento dejó EN_SEGUIMIENTO antes de la corrección del servidor.
+    if (a.porTratar) {
       final labor = labores.where((t) => t.esTratamiento && _cubre(t, a)).firstOrNull;
       porTratar.add(ItemPendiente(tipo: TipoPendiente.porTratar, afectacion: a, labor: labor));
     } else if (a.estado == 'EN_SEGUIMIENTO') {

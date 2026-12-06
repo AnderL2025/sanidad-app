@@ -20,6 +20,7 @@ import '../widgets/seccion_fotos.dart';
 import '../widgets/seccion_info.dart';
 import 'registrar_afectacion_screen.dart';
 import 'registrar_seguimiento_screen.dart';
+import 'registrar_tratamiento_screen.dart';
 
 class _Datos {
   _Datos(this.lote, this.plantas, this.afectaciones, this.detectadas, this.pendientes, this.hallazgosEnCola, this.fotosFaltan, this.faltantesErp, this.fotosLoteEnCola);
@@ -121,9 +122,43 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
     if (mounted) _recargar();
   }
 
-  /// Activa y sin reinspeccionar en esta labor (ni enviada ni en la cola).
+  /// Activa y sin reinspeccionar en esta labor (ni enviada ni en la cola). DEF-23: las que están por tratar no cuentan:
+  /// no se pueden reinspeccionar (salvo como falsa alarma) y su paso siguiente es la labor de tratamiento.
   bool _sinReinspeccionar(_Datos d, AfectacionEnfermedad a) =>
-      a.activa && a.eventoDeTarea(_t.id, tipo: 'SEGUIMIENTO') == null && !_reinspeccionEnCola(d, a);
+      a.activa && !a.porTratar && a.eventoDeTarea(_t.id, tipo: 'SEGUIMIENTO') == null && !_reinspeccionEnCola(d, a);
+
+  /// DEF-23: abre la labor de tratamiento asignada a esta planta. Sanidad no crea labores: si no hay, se explica.
+  Future<void> _tratar(AfectacionEnfermedad a) async {
+    List<TareaSanidad> labores;
+    try {
+      labores = await _erp.laboresVigentes(_sanidad);
+    } catch (e) {
+      if (mounted) setState(() => _error = textoErrorLabores(e));
+      return;
+    }
+    final labor = labores
+        .where((t) => t.esTratamiento && t.loteId == a.loteId && (t.todoElLote || t.plantas.any((p) => p.id == a.plantaId)))
+        .firstOrNull;
+    if (!mounted) return;
+    if (labor == null) {
+      await showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          icon: const Icon(Icons.info_outline, color: AppColors.primary),
+          title: const Text('Sin labor de tratamiento'),
+          content: Text(
+            'Todavía no tienes asignada una labor de tratamiento para ${etiquetaPlantaCorta(a.codigoPlanta)}. '
+            'El tratamiento se registra dentro de esa labor; pídesela al docente. Mientras tanto la afectación '
+            'sigue en «Por tratar» en Pendientes.',
+          ),
+          actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Entendido'))],
+        ),
+      );
+      return;
+    }
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => RegistrarTratamientoScreen(tarea: labor)));
+    if (mounted) _recargar();
+  }
 
   /// La reinspección ya está guardada en el teléfono, a la espera de enviarse.
   bool _reinspeccionEnCola(_Datos d, AfectacionEnfermedad a) => d.pendientes.any((p) =>
@@ -271,7 +306,7 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
                   style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                 ),
               ),
-              for (final a in d.afectaciones) Padding(padding: const EdgeInsets.only(bottom: 10), child: _TarjetaAfectacion(afectacion: a, tareaId: _t.id, enCola: _reinspeccionEnCola(d, a), onReinspeccionar: () => _reinspeccionar(a))),
+              for (final a in d.afectaciones) Padding(padding: const EdgeInsets.only(bottom: 10), child: _TarjetaAfectacion(afectacion: a, tareaId: _t.id, enCola: _reinspeccionEnCola(d, a), onReinspeccionar: () => _reinspeccionar(a), onTratar: () => _tratar(a))),
             ]),
           ),
         SeccionInfo(
@@ -326,7 +361,8 @@ class _TarjetaAfectacion extends StatelessWidget {
   final int tareaId;
   final bool enCola;
   final VoidCallback onReinspeccionar;
-  const _TarjetaAfectacion({required this.afectacion, required this.tareaId, required this.enCola, required this.onReinspeccionar});
+  final VoidCallback onTratar;
+  const _TarjetaAfectacion({required this.afectacion, required this.tareaId, required this.enCola, required this.onReinspeccionar, required this.onTratar});
 
   @override
   Widget build(BuildContext context) {
@@ -354,7 +390,13 @@ class _TarjetaAfectacion extends StatelessWidget {
               ),
             ),
           ])
-        else
+        else if (a.porTratar) ...[
+          // DEF-23: lo que sigue es tratarla; la reinspección solo puede cerrarla como falsa alarma.
+          const Text('Por tratar: todavía no tiene tratamiento.', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.danger)),
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: onTratar, child: const Text('Registrar tratamiento')),
+          TextButton(onPressed: onReinspeccionar, child: const Text('Fue falsa alarma')),
+        ] else
           OutlinedButton(onPressed: onReinspeccionar, child: const Text('Registrar reinspección')),
       ]),
     );
