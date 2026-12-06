@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import '../models/tipo_catalogo.dart';
+import '../services/api_client.dart' show textoError;
 import '../services/catalogo_service.dart';
 import '../services/imagen_local.dart';
 import '../theme/app_theme.dart';
@@ -90,7 +91,7 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
       final m = ScaffoldMessenger.of(context);
       m.hideCurrentSnackBar();
       m.showSnackBar(SnackBar(
-        content: Text('No se pudo subir la imagen. ${e.toString()}'),
+        content: Text('No se pudo subir la imagen. ${textoError(e)}'),
         duration: const Duration(seconds: 8),
         action: SnackBarAction(label: 'Reintentar', onPressed: () => _subir(jpeg)),
       ));
@@ -120,7 +121,7 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _subiendo = false);
-      _aviso(e.toString());
+      _aviso(textoError(e));
     }
   }
 
@@ -146,7 +147,7 @@ class _CatalogoDetalleScreenState extends State<CatalogoDetalleScreen> {
       if (mounted) Navigator.pop(context, _f);
     } catch (e) {
       if (mounted) setState(() => _ocupado = false);
-      _aviso(e.toString());
+      _aviso(textoError(e));
     }
   }
 

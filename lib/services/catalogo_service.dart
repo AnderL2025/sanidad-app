@@ -4,7 +4,8 @@ import 'dart:typed_data';
 import '../config/api_config.dart';
 import '../models/tipo_afectacion.dart';
 import 'sanidad_service.dart' show fichasDeCatalogo;
-import 'api_client.dart' show ApiClient;
+import 'api_client.dart' show ApiClient, ApiException;
+import '../utils/mensajes_error.dart';
 import 'cliente_http.dart';
 import 'almacenamiento_local.dart';
 import 'cambios.dart';
@@ -12,11 +13,9 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart' show MediaType;
 import 'auth_service.dart';
 
-class CatalogoException implements Exception {
-  final String message;
-  CatalogoException(this.message);
-  @override
-  String toString() => message;
+/// MSG-01: es una [ApiException], así `textoError` muestra su mensaje (ya escrito para el usuario).
+class CatalogoException extends ApiException {
+  CatalogoException(super.message, {super.statusCode, super.delServidor});
 }
 
 /// Ficha del catálogo (enfermedad, plaga o tratamiento). Viene de la tabla fito_catalogo.
@@ -135,13 +134,10 @@ class CatalogoService {
     if (r.statusCode >= 200 && r.statusCode < 300) {
       return r.body.isEmpty ? null : jsonDecode(utf8.decode(r.bodyBytes));
     }
-    if (r.statusCode == 401) {
-      throw CatalogoException('Tu sesión expiró o no es válida. Vuelve a iniciar sesión.');
+    if (r.statusCode == 401 || r.statusCode == 403) {
+      throw CatalogoException(mensajePorCodigo(r.statusCode), statusCode: r.statusCode);
     }
-    if (r.statusCode == 403) {
-      throw CatalogoException('No tienes permisos para realizar esta acción.');
-    }
-    String msg = 'Error ${r.statusCode}';
+    String? msg;
     try {
       final b = jsonDecode(utf8.decode(r.bodyBytes));
       final m = b['message'];
@@ -150,11 +146,12 @@ class CatalogoService {
       } else if (m is Map && m['message'] != null) {
         final mm = m['message'];
         msg = mm is List ? mm.join('\n') : mm.toString();
-      } else {
+      } else if (m != null) {
         msg = m.toString();
       }
     } catch (_) {}
-    throw CatalogoException(msg);
+    registrarDetalleTecnico('catálogo → ${r.statusCode}', msg ?? '(sin mensaje)');
+    throw CatalogoException(mensajeParaUsuario(r.statusCode, msg), statusCode: r.statusCode, delServidor: msg);
   }
 
   /// Escrituras: sin red no se puede guardar (el catálogo vive en la BD del servidor).
@@ -165,8 +162,9 @@ class CatalogoService {
       return r;
     } on CatalogoException {
       rethrow;
-    } catch (_) {
-      throw CatalogoException('Sin conexión con el servidor. Inténtalo de nuevo cuando tengas red.');
+    } catch (e) {
+      registrarDetalleTecnico('catálogo (escritura)', e);
+      throw CatalogoException('No se pudo conectar con el servidor y el cambio no se guardó. Revisa tu conexión e intenta de nuevo.');
     }
   }
 
@@ -285,7 +283,10 @@ class CatalogoService {
       final token = await AuthService.instance.obtenerToken();
       return ClienteHttp.instancia.get(url, headers: {if (token != null) 'Authorization': 'Bearer $token'}).timeout(_esperaImagen);
     });
-    if (r.statusCode != 200 || r.bodyBytes.isEmpty) throw CatalogoException('No se pudo descargar la imagen (error ${r.statusCode})');
+    if (r.statusCode != 200 || r.bodyBytes.isEmpty) {
+      registrarDetalleTecnico('imagen del catálogo → ${r.statusCode}', imagenUrl);
+      throw CatalogoException('No se pudo descargar la imagen. Intenta de nuevo más tarde.', statusCode: r.statusCode);
+    }
     return r.bodyBytes;
   }
 

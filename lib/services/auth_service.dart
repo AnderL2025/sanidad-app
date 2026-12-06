@@ -12,10 +12,12 @@ import '../screens/login_screen.dart';
 import 'almacenamiento_local.dart';
 import 'api_client.dart' show decodificar, mensajeDelServidor;
 import 'cliente_http.dart';
+import '../utils/mensajes_error.dart';
 
 class AuthException implements Exception {
-  AuthException(this.message);
-  final String message;
+  AuthException(this.message, {this.statusCode});
+  final String message; // MSG-01: siempre en lenguaje de usuario
+  final int? statusCode;
   @override
   String toString() => message;
 }
@@ -51,22 +53,22 @@ class AuthService {
             }),
           )
           .timeout(const Duration(seconds: 12));
-    } on TimeoutException {
-      throw AuthException(
-          'El servidor de login no responde ($_authBaseUrl). Revisa que esté encendido y que la app apunte a la IP correcta de tu PC.');
-    } on SocketException {
-      throw AuthException('No se pudo conectar con el servidor de login ($_authBaseUrl).');
-    } on http.ClientException {
-      throw AuthException('No se pudo conectar con el servidor de login ($_authBaseUrl).');
+    } on TimeoutException catch (e) {
+      throw _sinConexion('login', e);
+    } on SocketException catch (e) {
+      throw _sinConexion('login', e);
+    } on http.ClientException catch (e) {
+      throw _sinConexion('login', e);
     }
 
     final decoded = decodificar(res.body);
 
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw AuthException(mensajeDelServidor(decoded) ?? 'No se pudo iniciar sesión (${res.statusCode})');
+      throw _rechazo('login', res.statusCode, decoded);
     }
     if (decoded is! Map || decoded['access_token'] is! String) {
-      throw AuthException('Respuesta inesperada del servidor de login.');
+      registrarDetalleTecnico('login', 'respuesta sin access_token: ${res.body.length} bytes');
+      throw AuthException('No se pudo iniciar sesión. Intenta de nuevo en unos minutos.');
     }
 
     final usuario = UsuarioSesion.fromJson(Map<String, dynamic>.from(decoded['usuario'] as Map));
@@ -137,18 +139,30 @@ class AuthService {
             body: jsonEncode(cuerpo),
           )
           .timeout(const Duration(seconds: 12));
-    } on TimeoutException {
-      throw AuthException('El servidor de login no responde. Inténtalo de nuevo.');
-    } on SocketException {
-      throw AuthException('No se pudo conectar con el servidor de login.');
-    } on http.ClientException {
-      throw AuthException('No se pudo conectar con el servidor de login.');
+    } on TimeoutException catch (e) {
+      throw _sinConexion(ruta, e);
+    } on SocketException catch (e) {
+      throw _sinConexion(ruta, e);
+    } on http.ClientException catch (e) {
+      throw _sinConexion(ruta, e);
     }
     final d = decodificar(res.body);
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw AuthException(mensajeDelServidor(d) ?? 'Error del servidor de login (${res.statusCode})');
+      throw _rechazo(ruta, res.statusCode, d);
     }
     return d;
+  }
+
+  /// MSG-01: sin dirección del servidor ni IP en la pantalla; el detalle queda en el registro del teléfono.
+  AuthException _sinConexion(String donde, Object e) {
+    registrarDetalleTecnico('$donde ($_authBaseUrl)', e);
+    return AuthException(msgSinConexion);
+  }
+
+  AuthException _rechazo(String donde, int codigo, dynamic cuerpo) {
+    final delServidor = mensajeDelServidor(cuerpo);
+    registrarDetalleTecnico('$donde → $codigo', delServidor ?? '(sin mensaje)');
+    return AuthException(mensajeParaUsuario(codigo, delServidor), statusCode: codigo);
   }
 
   static Future<bool>? _renovando;

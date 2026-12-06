@@ -305,7 +305,7 @@ void main() {
       expect(f.eventoId, 500);
       expect(File(f.ruta).existsSync(), isTrue);
       // DEF-14: el contrato pide AVISAR el 503 (no es error del estudiante); antes solo se reintentaba en silencio.
-      expect(f.error, contains('versión de fotos'));
+      expect(f.error, contains('todavía no recibe fotos')); // MSG-01: antes nombraba la «versión de fotos (v13)» del ERP
     });
 
     test('404 (el evento aún no llega al ERP): queda en cola, espera 30 s y se reintenta', () async {

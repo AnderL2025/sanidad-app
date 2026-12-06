@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/tipo_catalogo.dart';
 import '../services/auth_service.dart';
+import '../services/api_client.dart' show textoError, textoErrorConsulta;
 import '../services/catalogo_service.dart';
 import '../services/imagen_local.dart';
 import '../theme/app_theme.dart';
@@ -106,7 +107,7 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = textoErrorConsulta(e);
         _actualizando = false;
       });
     }
@@ -154,7 +155,7 @@ class _CatalogoItemsScreenState extends State<CatalogoItemsScreen> {
       _cargar();
       _mensaje('"${f.nombreComun}" eliminada');
     } catch (e) {
-      _mensaje(e.toString());
+      _mensaje(textoError(e));
     }
   }
 

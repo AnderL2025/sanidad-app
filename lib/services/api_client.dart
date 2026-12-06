@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart' show MediaType;
 import '../config/api_config.dart';
+import '../utils/mensajes_error.dart';
 import 'almacenamiento_local.dart';
 import 'auth_service.dart';
 import 'cambios.dart';
@@ -28,13 +29,12 @@ dynamic decodificar(String cuerpo) {
   }
 }
 
-/// Mensaje para mostrar al usuario a partir de cualquier error.
+/// Mensaje para mostrar al usuario a partir de cualquier error. MSG-01: nunca el texto técnico de la excepción.
 String textoError(Object? e) {
   if (e is ApiException || e is AuthException) return e.toString();
-  if (e != null && ApiClient.esErrorDeRed(e)) {
-    return 'No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.';
-  }
-  return 'Ocurrió un error inesperado. Inténtalo de nuevo.';
+  if (e != null && ApiClient.esErrorDeRed(e)) return msgSinConexion;
+  if (e != null) registrarDetalleTecnico('error inesperado', e);
+  return msgInesperado;
 }
 
 /// Mensaje al fallar una consulta: sin red, lo que falta es tener esa información guardada.
@@ -75,11 +75,12 @@ class ApiClient {
 
   bool get _esSanidad => _prefijoCache.isEmpty;
 
-  /// En modo debug deja en la consola cada petición lenta o fallida, con su causa técnica.
+  /// Deja en el registro del teléfono cada petición fallida, con su causa técnica (MSG-01: también en release, para
+  /// consultarla con `adb logcat`); en modo debug, además, las lentas.
   void _registrar(String metodo, String path, Stopwatch reloj, Object resultado) {
-    if (!kDebugMode) return;
     final ms = reloj.elapsedMilliseconds;
-    if (resultado is int && resultado < 400 && ms < 1500) return;
+    final fallo = resultado is! int || resultado >= 400;
+    if (!fallo && (!kDebugMode || ms < 1500)) return;
     debugPrint('[red] $metodo $baseUrl$path → $resultado en $ms ms');
   }
 
@@ -213,20 +214,22 @@ class ApiClient {
   dynamic _handle(http.Response res) {
     final decoded = decodificar(res.body);
     if (res.statusCode >= 200 && res.statusCode < 300) return decoded;
-    final mensaje = res.statusCode == 401
-        ? 'Tu sesión expiró o no es válida. Vuelve a iniciar sesión.'
-        : mensajeDelServidor(decoded) ?? 'Error del servidor (${res.statusCode})';
+    final delServidor = mensajeDelServidor(decoded);
+    if (delServidor != null) registrarDetalleTecnico('respuesta ${res.statusCode}', delServidor);
+    // MSG-01: el texto del servidor solo se muestra si está escrito para el usuario.
+    final mensaje = res.statusCode == 401 ? mensajePorCodigo(401) : mensajeParaUsuario(res.statusCode, delServidor);
     // DEF-20: 403 por contraseña temporal sin cambiar: se lleva a cambiarla en vez de dejar solo el texto del error.
-    if (AuthService.esClaveTemporal(res.statusCode, mensaje)) unawaited(AuthService.instance.irACambiarClave());
-    throw ApiException(mensaje, statusCode: res.statusCode, cuerpo: decoded);
+    if (AuthService.esClaveTemporal(res.statusCode, delServidor)) unawaited(AuthService.instance.irACambiarClave());
+    throw ApiException(mensaje, statusCode: res.statusCode, cuerpo: decoded, delServidor: delServidor);
   }
 }
 
 class ApiException implements Exception {
-  ApiException(this.message, {this.statusCode, this.cuerpo});
-  final String message;
+  ApiException(this.message, {this.statusCode, this.cuerpo, String? delServidor}) : delServidor = delServidor ?? message;
+  final String message; // MSG-01: siempre en lenguaje de usuario
   final int? statusCode;
   final dynamic cuerpo; // DEF-18: la respuesta del servidor ya decodificada (p. ej. el 422 trae tiene y minimo)
+  final String delServidor; // texto original del servidor (técnico): para reconocer casos, nunca para mostrarlo
   @override
   String toString() => message;
 }

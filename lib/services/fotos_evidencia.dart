@@ -93,7 +93,7 @@ String mensajeRechazoFoto(int codigo, {bool deLabor = false}) => switch (codigo)
       415 => 'El archivo no es una imagen válida.',
       422 when deLabor => 'Esta labor ya tiene $maximoFotosPorEvento fotos, que es el máximo por labor.',
       422 => 'Ese registro ya tiene $maximoFotosPorEvento fotos visibles, que es el máximo.',
-      _ => 'El servidor rechazó la foto (error $codigo).',
+      _ => 'El servidor no aceptó la foto. Avisa al docente.', // MSG-01: sin el código
     };
 
 /// Campos de `POST /agronomia/evidencias` para una foto de la cola. Contrato: `afectacion_evento_id` para la foto de
@@ -116,8 +116,9 @@ bool necesitaFotoDelLote({required int eventos, required int? faltantesErp, requ
 /// DEF-14: aviso para una foto que se reintentará, cuando el motivo no es del estudiante (contrato: 503 = «avisar»).
 /// Null si no hay nada que decir (404 sin señal, 429, cortes de red).
 String? avisoReintentoFoto(int codigo) => switch (codigo) {
-      503 => 'El ERP todavía no tiene la versión de fotos de evidencia (v13). La foto espera en el teléfono; avisa al docente.',
-      >= 500 => 'El ERP no respondió bien (error $codigo). La foto espera en el teléfono y se reintentará.',
+      // MSG-01: sin «ERP», versiones ni códigos; lo que tranquiliza es saber que la foto no se perdió.
+      503 => 'El sistema de labores todavía no recibe fotos. La foto espera guardada en el teléfono; avisa al docente.',
+      >= 500 => 'El servidor tuvo un problema. La foto espera guardada en el teléfono y se enviará sola más tarde.',
       _ => null,
     };
 

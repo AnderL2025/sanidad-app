@@ -2,6 +2,7 @@ import '../theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'cambiar_clave_screen.dart';
 import 'home_screen.dart';
+import '../services/api_client.dart' show textoError;
 import '../services/auth_service.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -45,7 +46,7 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.toString());
+      setState(() => _errorMessage = textoError(e)); // MSG-01
     } finally {
       if (mounted) setState(() => _loading = false);
     }

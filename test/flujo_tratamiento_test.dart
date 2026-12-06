@@ -9,6 +9,7 @@ import 'package:sanidad_uleam/services/auth_service.dart';
 import 'package:sanidad_uleam/services/cliente_http.dart';
 import 'package:sanidad_uleam/services/erp_service.dart';
 import 'package:sanidad_uleam/services/sanidad_service.dart';
+import 'package:sanidad_uleam/utils/mensajes_error.dart';
 
 /// Servidor falso: anota cada petición y responde lo que indique [falla].
 class Servidor {
@@ -179,7 +180,7 @@ void main() {
       final api = ApiClient(cliente: MockClient((_) async => http.Response('<html>Bad gateway</html>', 502)));
       await expectLater(
         api.post('/x', {}),
-        throwsA(isA<ApiException>().having((e) => e.statusCode, 'código', 502).having((e) => e.message, 'mensaje', 'Error del servidor (502)')),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'código', 502).having((e) => e.message, 'mensaje', msgServidorConProblemas)), // MSG-01: antes «Error del servidor (502)»
       );
     });
 

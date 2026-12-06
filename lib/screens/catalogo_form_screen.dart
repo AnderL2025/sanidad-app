@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import '../models/tipo_catalogo.dart';
+import '../services/api_client.dart' show textoError;
 import '../services/catalogo_service.dart';
 import '../services/imagen_local.dart';
 import '../theme/app_theme.dart';
@@ -169,7 +170,7 @@ class _CatalogoFormScreenState extends State<CatalogoFormScreen> {
             context: context,
             builder: (c) => AlertDialog(
               title: const Text('La ficha se guardó, la imagen no'),
-              content: Text('$e\n\nPuedes intentarlo de nuevo desde el detalle de la ficha, en el botón de imagen.'),
+              content: Text('${textoError(e)}\n\nPuedes intentarlo de nuevo desde el detalle de la ficha, en el botón de imagen.'),
               actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Entendido'))],
             ),
           );
@@ -181,7 +182,7 @@ class _CatalogoFormScreenState extends State<CatalogoFormScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _guardando = false);
-      _aviso(e.toString());
+      _aviso(textoError(e));
     }
   }
 

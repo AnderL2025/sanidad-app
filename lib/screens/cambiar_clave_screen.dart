@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../services/api_client.dart' show textoError;
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/validaciones.dart';
@@ -57,7 +58,7 @@ class _CambiarClaveScreenState extends State<CambiarClaveScreen> {
       if (mounted) {
         setState(() {
           _pideCodigo = true; // sin respuesta clara se deja el campo por si el login lo exige
-          _error = e.toString();
+          _error = textoError(e); // MSG-01
         });
       }
     } finally {
@@ -76,7 +77,7 @@ class _CambiarClaveScreenState extends State<CambiarClaveScreen> {
       if (!mounted) return;
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const HomeScreen()));
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = textoError(e)); // MSG-01
     } finally {
       if (mounted) setState(() => _enviando = false);
     }
