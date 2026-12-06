@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/afectacion_enfermedad.dart';
+import '../models/enfermedad.dart';
 import '../models/foto_evidencia.dart';
 import '../models/registro_pendiente.dart';
 import '../models/tipo_afectacion.dart';
@@ -14,11 +15,25 @@ import '../models/tipo_afectacion.dart';
 ///    historial de plantas y lotes sin internet.
 ///  - `cache_get`: última respuesta de las demás consultas (lotes, plantas, catálogo…).
 ///  - `fotos_pendientes` (v7): fotos de evidencia por subir al ERP, con el uuid del evento al que pertenecen.
+///  - `catalogo_local` (v8, DEF-24): enfermedades y plagas activas para el formulario de registro sin conexión.
 class AlmacenamientoLocal {
   AlmacenamientoLocal._();
   static final AlmacenamientoLocal instance = AlmacenamientoLocal._();
 
-  static const int versionBase = 7;
+  static const int versionBase = 8;
+
+  // DEF-24 (v8): copia del catálogo para el formulario de registro. Antes dependía de `cache_get`, y la precarga
+  // guardaba el catálogo con otra clave que la que leía el formulario: sin red no aparecía ninguna enfermedad.
+  static const _sqlCatalogo = '''
+    CREATE TABLE IF NOT EXISTS catalogo_local (
+      id INTEGER PRIMARY KEY,
+      tipo TEXT NOT NULL,
+      codigo TEXT NOT NULL,
+      nombre_comun TEXT NOT NULL,
+      nombre_cientifico TEXT NOT NULL DEFAULT '',
+      nivel_importancia TEXT NOT NULL DEFAULT '',
+      guardado_en TEXT NOT NULL
+    )''';
 
   static const _sqlFotos = '''
     CREATE TABLE IF NOT EXISTS fotos_pendientes (
@@ -98,6 +113,7 @@ class AlmacenamientoLocal {
         await db.execute('CREATE INDEX ix_reg_lote ON registros_enfermedad (lote_id)');
         await db.execute('CREATE TABLE cache_get (ruta TEXT PRIMARY KEY, cuerpo TEXT NOT NULL, guardado_en TEXT)');
         await db.execute(_sqlFotos);
+        await db.execute(_sqlCatalogo);
       },
       // v1 → v2: se agrega el tipo (enfermedad/plaga). Lo ya guardado queda como ENFERMEDAD.
       onUpgrade: (db, anterior, _) async {
@@ -135,6 +151,8 @@ class AlmacenamientoLocal {
         }
         // v6 → v7: fotos de evidencia (v13 del ERP).
         if (anterior < 7) await db.execute(_sqlFotos);
+        // v7 → v8: DEF-24, catálogo para registrar sin conexión.
+        if (anterior < 8) await db.execute(_sqlCatalogo);
       },
     );
     _db = db;
@@ -423,6 +441,54 @@ class AlmacenamientoLocal {
     return tipo == TipoAfectacion.enfermedad ? base : '${tipo.ruta}:$base';
   }
 
+  // ---------- Catálogo para registrar (DEF-24) ----------
+
+  /// Reemplaza la copia local de las fichas activas de [tipo] por las que acaba de entregar el servidor.
+  Future<void> guardarCatalogo(TipoAfectacion tipo, List<Enfermedad> fichas) async {
+    final db = await _base;
+    final ahora = DateTime.now().toIso8601String();
+    await db.transaction((tx) async {
+      await tx.delete('catalogo_local', where: 'tipo = ?', whereArgs: [tipo.clave]);
+      final b = tx.batch();
+      for (final f in fichas) {
+        b.insert(
+          'catalogo_local',
+          {
+            'id': f.catalogoId,
+            'tipo': tipo.clave,
+            'codigo': f.id,
+            'nombre_comun': f.nombreComun,
+            'nombre_cientifico': f.nombreCientifico,
+            'nivel_importancia': f.nivelImportancia,
+            'guardado_en': ahora,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await b.commit(noResult: true);
+    });
+  }
+
+  /// Fichas guardadas de [tipo] y cuándo se descargaron. Null si nunca se descargó ese catálogo.
+  Future<({List<Enfermedad> fichas, DateTime? fecha})?> leerCatalogo(TipoAfectacion tipo) async {
+    final db = await _base;
+    final filas = await db.query('catalogo_local', where: 'tipo = ?', whereArgs: [tipo.clave], orderBy: 'nombre_comun');
+    if (filas.isEmpty) return null;
+    return (
+      fichas: [
+        for (final f in filas)
+          Enfermedad(
+            id: f['codigo'] as String,
+            catalogoId: f['id'] as int,
+            nombreComun: f['nombre_comun'] as String,
+            nombreCientifico: f['nombre_cientifico'] as String,
+            nivelImportancia: f['nivel_importancia'] as String,
+          ),
+      ],
+      fecha: DateTime.tryParse(filas.first['guardado_en'] as String),
+    );
+  }
+
   // ---------- Caché de las demás consultas GET ----------
 
   Future<void> guardarCache(String path, String cuerpoJson) async {
@@ -445,7 +511,8 @@ class AlmacenamientoLocal {
   }
 
   /// Al cerrar sesión se borra lo consultado (incluida la copia de registros), pero NO los
-  /// pendientes de envío, para no perder registros hechos en campo.
+  /// pendientes de envío, para no perder registros hechos en campo. Tampoco el catálogo (DEF-24):
+  /// es igual para todos y sin él no se puede registrar nada sin conexión.
   Future<void> limpiarCache() async {
     final db = await _base;
     await db.delete('cache_get');

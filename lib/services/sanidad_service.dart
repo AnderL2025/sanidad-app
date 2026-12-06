@@ -19,6 +19,25 @@ import 'fotos_evidencia.dart';
 /// Resultado de intentar registrar una afectación.
 enum ResultadoRegistro { enviado, guardadoLocal }
 
+/// Fichas del catálogo tal como las entrega `/catalogo/<ruta>`.
+List<Enfermedad> fichasDeCatalogo(dynamic data) => [
+      for (final e in (data as List<dynamic>))
+        Enfermedad(
+          id: e['codigo'].toString(),
+          catalogoId: (e['id'] as num).toInt(),
+          nombreComun: e['nombreComun']?.toString() ?? '',
+          nombreCientifico: e['nombreCientifico']?.toString() ?? '',
+          nivelImportancia: e['nivelImportancia']?.toString() ?? '',
+        ),
+    ];
+
+/// DEF-24: sin red y el catálogo nunca se descargó en este teléfono.
+class CatalogoSinDescargar extends ApiException {
+  CatalogoSinDescargar(TipoAfectacion tipo)
+      : super('Para registrar sin señal necesitas conectarte a internet una primera vez y abrir la app, así se guarda '
+            'en el teléfono la lista de ${tipo.plural}. Después funciona sin conexión.');
+}
+
 /// Acceso a los datos de Sanidad. Lotes y plantas son del ERP (solo lectura); la bitácora
 /// fitosanitaria (detecciones, tratamientos, seguimientos) es del backend de Sanidad.
 class SanidadService {
@@ -100,25 +119,41 @@ class SanidadService {
   Future<List<Enfermedad>> obtenerCatalogoEnfermedades() => obtenerCatalogo(TipoAfectacion.enfermedad);
 
   /// Fichas ACTIVAS del catálogo para registrar ([tipo]: enfermedades o plagas).
+  /// DEF-24: con red se descargan y se guardan en `catalogo_local`; sin red (o si se agota el tiempo) se leen de ahí.
   Future<List<Enfermedad>> obtenerCatalogo(TipoAfectacion tipo) async {
-    // Fuente única: la tabla del catálogo (la misma contra la que el backend valida).
-    final data = await _client.get('/catalogo/${tipo.ruta}') as List<dynamic>;
-    return data.map((e) {
-      final m = e as Map<String, dynamic>;
-      return Enfermedad(
-        id: m['codigo'].toString(),
-        catalogoId: (m['id'] as num).toInt(),
-        nombreComun: m['nombreComun']?.toString() ?? '',
-        nombreCientifico: m['nombreCientifico']?.toString() ?? '',
-        nivelImportancia: m['nivelImportancia']?.toString() ?? '',
-      );
-    }).toList()
-      // Las más graves primero (Muy alto → Bajo) y, a igual nivel, por nombre.
-      ..sort((a, b) {
-        final c = rangoNivel(a.nivelImportancia).compareTo(rangoNivel(b.nivelImportancia));
-        return c != 0 ? c : a.nombreComun.toLowerCase().compareTo(b.nombreComun.toLowerCase());
-      });
+    if (sanidadSinConexion.value) {
+      final local = await _catalogoLocal(tipo);
+      if (local != null) return local;
+    }
+    try {
+      // Fuente única: la tabla del catálogo (la misma contra la que el backend valida).
+      final data = await _client.get('/catalogo/${tipo.ruta}', usarCache: false) as List<dynamic>;
+      final fichas = fichasDeCatalogo(data);
+      try {
+        await AlmacenamientoLocal.instance.guardarCatalogo(tipo, fichas);
+      } catch (_) {} // la copia es un complemento: la lista recién descargada sigue siendo válida
+      return _ordenarCatalogo(fichas);
+    } catch (e) {
+      if (!ApiClient.esReintentable(e)) rethrow;
+      final local = await _catalogoLocal(tipo);
+      if (local != null) return local;
+      throw CatalogoSinDescargar(tipo);
+    }
   }
+
+  Future<List<Enfermedad>?> _catalogoLocal(TipoAfectacion tipo) async {
+    final g = await AlmacenamientoLocal.instance.leerCatalogo(tipo);
+    if (g == null) return null;
+    datosLocalesDesde.value = g.fecha ?? DateTime.fromMillisecondsSinceEpoch(0); // «Datos del …»
+    return _ordenarCatalogo(g.fichas);
+  }
+
+  /// Las más graves primero (Muy alto → Bajo) y, a igual nivel, por nombre.
+  static List<Enfermedad> _ordenarCatalogo(List<Enfermedad> l) => l
+    ..sort((a, b) {
+      final c = rangoNivel(a.nivelImportancia).compareTo(rangoNivel(b.nivelImportancia));
+      return c != 0 ? c : a.nombreComun.toLowerCase().compareTo(b.nombreComun.toLowerCase());
+    });
 
   /// Registra una detección. Si hay conexión se envía al servidor; si no la hay
   /// (sin red / tiempo agotado) se guarda en el dispositivo y se reenvía después.

@@ -92,7 +92,7 @@ void main() {
       Future<Map<String, List<String>>> columnas(String r) async {
         final db = await databaseFactoryFfi.openDatabase(r, options: OpenDatabaseOptions(readOnly: true));
         final o = <String, List<String>>{};
-        for (final t in ['registros_pendientes', 'registros_enfermedad', 'cache_get']) {
+        for (final t in ['registros_pendientes', 'registros_enfermedad', 'cache_get', 'fotos_pendientes', 'catalogo_local']) {
           o[t] = (await db.rawQuery('PRAGMA table_info($t)')).map((c) => c['name'] as String).toList()..sort();
         }
         await db.close();

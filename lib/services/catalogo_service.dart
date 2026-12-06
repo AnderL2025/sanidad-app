@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import '../config/api_config.dart';
+import '../models/tipo_afectacion.dart';
+import 'sanidad_service.dart' show fichasDeCatalogo;
 import 'api_client.dart' show ApiClient;
 import 'cliente_http.dart';
 import 'almacenamiento_local.dart';
@@ -218,6 +220,13 @@ class CatalogoService {
   /// Lista del servidor; [desdeCache] indica que no hubo red y son datos guardados.
   Future<({List<FichaCatalogo> items, bool desdeCache})> listarConEstado(String ruta, {bool inactivos = false}) async {
     final (data, cache) = await _leer(_ruta(ruta, inactivos));
+    // DEF-24: la lista de activas recién descargada también es la que usa el formulario de registro sin conexión.
+    final tipo = TipoAfectacion.values.where((t) => t.ruta == ruta).firstOrNull;
+    if (!cache && !inactivos && tipo != null) {
+      try {
+        await AlmacenamientoLocal.instance.guardarCatalogo(tipo, fichasDeCatalogo(data));
+      } catch (_) {}
+    }
     return (items: _fichas(data), desdeCache: cache);
   }
 

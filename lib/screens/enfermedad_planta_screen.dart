@@ -50,7 +50,8 @@ class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
     if (widget.codigo == null) return _Ficha(null, const []);
     try {
       final svc = CatalogoService.instance;
-      final todas = await svc.listar(widget.tipo.ruta, inactivos: true);
+      // DEF-24: la lista con inactivas nunca se precarga; sin red se usa la de activas que sí se guardó.
+      final todas = await svc.listar(widget.tipo.ruta, inactivos: true).catchError((_) async => await svc.listarDeCache(widget.tipo.ruta) ?? <FichaCatalogo>[]);
       final f = todas.where((x) => x.codigo == widget.codigo).firstOrNull;
       if (f == null) return _Ficha(null, const []);
       List<FichaCatalogo> trat = const [];
