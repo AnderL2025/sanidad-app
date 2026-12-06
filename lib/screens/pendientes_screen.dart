@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+import '../models/afectacion_enfermedad.dart';
 import '../models/estado_sanidad.dart';
 import '../models/severidad.dart';
 import '../models/tarea.dart';
 import '../services/cambios.dart';
+import '../services/carga_local_primero.dart';
 import '../services/erp_service.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
@@ -12,6 +14,7 @@ import '../utils/planta.dart';
 import '../widgets/error_reintentar.dart';
 import '../widgets/botones_barra.dart';
 import '../widgets/seccion_info.dart';
+import '../widgets/vista_carga.dart';
 import 'registrar_tratamiento_screen.dart';
 import 'tarea_inspeccion_screen.dart';
 
@@ -27,7 +30,7 @@ class PendientesScreen extends StatefulWidget {
 class _PendientesScreenState extends State<PendientesScreen> {
   final _sanidad = SanidadService();
   final _erp = ErpService();
-  late Future<List<ItemPendiente>> _future = _cargar();
+  late CargaLocalPrimero<List<ItemPendiente>> _carga = CargaLocalPrimero(_cargar); // LENT-01
 
   @override
   void initState() {
@@ -46,22 +49,21 @@ class _PendientesScreenState extends State<PendientesScreen> {
   }
 
   Future<List<ItemPendiente>> _cargar() async {
-    final afectaciones = await _sanidad.afectacionesActivas();
+    // LENT-01: las dos consultas a la vez (antes, una detrás de otra).
     // Las labores son un complemento: sin ellas la lista igual se muestra.
-    var labores = const <TareaSanidad>[];
-    try {
-      labores = await _erp.laboresVigentes(_sanidad);
-    } catch (_) {}
-    return construirPendientes(afectaciones, labores, hoyEcuador());
+    final r = await Future.wait<dynamic>([
+      _sanidad.afectacionesActivas(),
+      _erp.laboresVigentes(_sanidad).catchError((Object e) {
+        if (e is SinCopiaLocal) throw e; // en el paso local no se dice «sin labor» por no tenerlas guardadas
+        return const <TareaSanidad>[];
+      }),
+    ]);
+    return construirPendientes(r[0] as List<AfectacionEnfermedad>, r[1] as List<TareaSanidad>, hoyEcuador());
   }
 
   Future<void> _recargar() async {
-    setState(() {
-      _future = _cargar();
-    });
-    try {
-      await _future;
-    } catch (_) {}
+    setState(() => _carga = CargaLocalPrimero(_cargar, usarLocal: false));
+    await _carga.listo;
   }
 
   Future<void> _abrir(ItemPendiente i) async {
@@ -77,13 +79,10 @@ class _PendientesScreenState extends State<PendientesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Pendientes'), actions: const [BotonAyudaEstados()]),
-      body: FutureBuilder<List<ItemPendiente>>(
-        future: _future,
-        builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (snap.hasError) return ErrorReintentar(error: snap.error, onReintentar: _recargar);
-          return RefreshIndicator(onRefresh: _recargar, child: _contenido(snap.data!));
-        },
+      body: VistaCarga<List<ItemPendiente>>(
+        carga: _carga,
+        error: (e) => ErrorReintentar(error: e, onReintentar: _recargar),
+        datos: (items) => RefreshIndicator(onRefresh: _recargar, child: _contenido(items)),
       ),
     );
   }

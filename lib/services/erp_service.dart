@@ -69,18 +69,21 @@ class ErpService {
   /// DEF-21: el tipo de cada labor (inspección o tratamiento) sale de GET /tipos-tarea, no de su nombre; si esa ruta
   /// no responde, las labores se entregan igual y se usa el nombre de respaldo.
   Future<List<TareaSanidad>> misTareas() async {
-    final tareas = await _erp.get('/mis-tareas');
-    var porTipo = const <int, bool>{};
-    try {
-      porTipo = consumeInsumosPorTipo(await _erp.get('/tipos-tarea'));
-    } catch (_) {}
-    return tareasAbiertasDeSanidad(tareas, consumeInsumosPorTipo: porTipo);
+    // LENT-01: las dos consultas van a la vez (antes, una detrás de otra: el doble de espera).
+    final r = await Future.wait<dynamic>([
+      _erp.get('/mis-tareas'),
+      // Sin respuesta (o, en el paso local, sin tipos guardados) se usa el nombre de respaldo, igual que antes.
+      _erp.get('/tipos-tarea').then<Map<int, bool>?>((t) => consumeInsumosPorTipo(t)).catchError((Object _) => null),
+    ]);
+    return tareasAbiertasDeSanidad(r[0], consumeInsumosPorTipo: r[1] as Map<int, bool>? ?? const <int, bool>{});
   }
 
   /// Labores por hacer: sin las que ya están finalizadas en la cola del teléfono.
   Future<List<TareaSanidad>> laboresVigentes(SanidadService sanidad) async {
-    final enCola = await sanidad.laboresEnCola();
-    return (await misTareas()).where((t) => !enCola.contains(t.id)).toList();
+    // LENT-01: la cola del teléfono se lee mientras se espera al ERP.
+    final r = await Future.wait<dynamic>([misTareas(), sanidad.laboresEnCola()]);
+    final finalizadas = r[1] as Iterable<int>;
+    return (r[0] as List<TareaSanidad>).where((t) => !finalizadas.contains(t.id)).toList();
   }
 
   /// Insumos activos con su unidad y stock.

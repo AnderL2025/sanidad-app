@@ -7,9 +7,11 @@ import '../models/lote.dart';
 import '../models/planta.dart';
 import '../models/registro_pendiente.dart';
 import '../services/cambios.dart';
+import '../services/carga_local_primero.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/error_reintentar.dart';
+import '../widgets/vista_carga.dart';
 import '../widgets/botones_barra.dart';
 import '../widgets/filtros_historial.dart';
 import '../utils/fecha.dart';
@@ -38,16 +40,17 @@ enum _Filtro { todas, conRegistros, sinRegistros }
 
 class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
   final _service = SanidadService();
-  late Future<_Datos> _future = _cargar();
+  late CargaLocalPrimero<_Datos> _carga = CargaLocalPrimero(_cargar); // LENT-01
   _Filtro _filtro = _Filtro.todas;
   FiltroHistorial _filtroHistorial = const FiltroHistorial();
 
   Future<_Datos> _cargar() async {
-    final pend = (await _service.obtenerPendientes()).where((r) => r.esDeteccion && r.loteId == widget.lote.id).toList();
     final res = await Future.wait([
       _service.obtenerPlantasPorLote(widget.lote.id),
       _service.obtenerHistorialPorLote(widget.lote.id),
+      _service.obtenerPendientes(), // LENT-01: la cola del teléfono se lee mientras se espera al servidor
     ]);
+    final pend = (res[2] as List<RegistroPendiente>).where((r) => r.esDeteccion && r.loteId == widget.lote.id).toList();
     return _Datos(res[0] as List<Planta>, res[1] as List<AfectacionEnfermedad>, pend);
   }
 
@@ -68,12 +71,8 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
   }
 
   Future<void> _recargar() async {
-    setState(() {
-      _future = _cargar();
-    });
-    try {
-      await _future;
-    } catch (_) {}
+    setState(() => _carga = CargaLocalPrimero(_cargar, usarLocal: false));
+    await _carga.listo;
   }
 
   void _abrirPlanta(Planta p) {
@@ -88,15 +87,10 @@ class _HistorialLoteScreenState extends State<HistorialLoteScreen> {
         BotonFiltroHistorial(filtro: _filtroHistorial, onCambio: (f) => setState(() => _filtroHistorial = f)),
         const BotonAyudaEstados(),
       ]),
-      body: FutureBuilder<_Datos>(
-        future: _future,
-        builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (snap.hasError) {
-            return ErrorReintentar(error: snap.error, onReintentar: _recargar);
-          }
-          return RefreshIndicator(onRefresh: _recargar, child: _contenido(snap.data!));
-        },
+      body: VistaCarga<_Datos>(
+        carga: _carga,
+        error: (e) => ErrorReintentar(error: e, onReintentar: _recargar),
+        datos: (d) => RefreshIndicator(onRefresh: _recargar, child: _contenido(d)),
       ),
     );
   }

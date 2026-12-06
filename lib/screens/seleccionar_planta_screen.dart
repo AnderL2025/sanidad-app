@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
 import '../services/cambios.dart';
+import '../services/carga_local_primero.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/error_reintentar.dart';
+import '../widgets/vista_carga.dart';
 import '../utils/fecha.dart';
 import 'planta_detalle_screen.dart';
 import 'registrar_afectacion_screen.dart';
@@ -22,7 +24,7 @@ class SeleccionarPlantaScreen extends StatefulWidget {
 
 class _SeleccionarPlantaScreenState extends State<SeleccionarPlantaScreen> {
   final _service = SanidadService();
-  late Future<List<Planta>> _future = _service.obtenerPlantasPorLote(widget.lote.id);
+  late CargaLocalPrimero<List<Planta>> _carga = CargaLocalPrimero(() => _service.obtenerPlantasPorLote(widget.lote.id)); // LENT-01
   String _q = '';
 
   @override
@@ -42,12 +44,8 @@ class _SeleccionarPlantaScreenState extends State<SeleccionarPlantaScreen> {
   }
 
   Future<void> _recargar() async {
-    setState(() {
-      _future = _service.obtenerPlantasPorLote(widget.lote.id);
-    });
-    try {
-      await _future;
-    } catch (_) {}
+    setState(() => _carga = CargaLocalPrimero(() => _service.obtenerPlantasPorLote(widget.lote.id), usarLocal: false));
+    await _carga.listo;
   }
 
   @override
@@ -70,14 +68,10 @@ class _SeleccionarPlantaScreenState extends State<SeleccionarPlantaScreen> {
             ]),
           ),
           Expanded(
-            child: FutureBuilder<List<Planta>>(
-              future: _future,
-              builder: (context, snap) {
-                if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-                if (snap.hasError) {
-                  return ErrorReintentar(error: snap.error, onReintentar: _recargar);
-                }
-                final plantas = snap.data!;
+            child: VistaCarga<List<Planta>>(
+              carga: _carga,
+              error: (e) => ErrorReintentar(error: e, onReintentar: _recargar),
+              datos: (plantas) {
                 if (plantas.isEmpty) {
                   return const Center(
                     child: Padding(

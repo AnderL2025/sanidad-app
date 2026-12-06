@@ -2,12 +2,16 @@ import '../widgets/estado_planta_chip.dart';
 import '../models/estado_sanidad.dart';
 import '../utils/planta.dart';
 import 'package:material_ui/material_ui.dart';
+import '../models/afectacion_enfermedad.dart';
 import '../models/lote.dart';
 import '../models/planta.dart';
+import '../models/registro_pendiente.dart';
 import '../services/cambios.dart';
+import '../services/carga_local_primero.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/error_reintentar.dart';
+import '../widgets/vista_carga.dart';
 import '../utils/agrupar_enfermedades.dart';
 import '../utils/fecha.dart';
 import '../widgets/botones_barra.dart';
@@ -38,15 +42,21 @@ class _Datos {
 
 class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
   final _service = SanidadService();
-  late Future<_Datos> _future = _cargar();
+  late CargaLocalPrimero<_Datos> _carga = CargaLocalPrimero(_cargar); // LENT-01
   FiltroHistorial _filtro = const FiltroHistorial();
 
   Future<_Datos> _cargar() async {
-    final pend = (await _service.obtenerPendientes())
-        .where((r) => r.esDeteccion && r.plantaId == widget.planta.id)
+    // LENT-01: la cola del teléfono se lee mientras se espera al servidor.
+    final r = await Future.wait<List<Object>>([
+      _service.obtenerHistorialPorPlanta(widget.planta.id, loteId: widget.planta.loteId),
+      _service.obtenerPendientes(),
+    ]);
+    final pend = r[1]
+        .cast<RegistroPendiente>()
+        .where((p) => p.esDeteccion && p.plantaId == widget.planta.id)
         .map(ItemHistorial.dePendiente)
         .toList();
-    final srv = (await _service.obtenerHistorialPorPlanta(widget.planta.id, loteId: widget.planta.loteId)).map(ItemHistorial.deServidor).toList();
+    final srv = r[0].cast<AfectacionEnfermedad>().map(ItemHistorial.deServidor).toList();
     return _Datos(srv, pend);
   }
 
@@ -67,12 +77,8 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
   }
 
   Future<void> _recargar() async {
-    setState(() {
-      _future = _cargar();
-    });
-    try {
-      await _future;
-    } catch (_) {}
+    setState(() => _carga = CargaLocalPrimero(_cargar, usarLocal: false));
+    await _carga.listo;
   }
 
   void _abrirEnfermedad(GrupoEnfermedad g) {
@@ -99,15 +105,10 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
         BotonFiltroHistorial(filtro: _filtro, onCambio: (f) => setState(() => _filtro = f)),
         const BotonAyudaEstados(),
       ]),
-      body: FutureBuilder<_Datos>(
-        future: _future,
-        builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (snap.hasError) {
-            return ErrorReintentar(error: snap.error, onReintentar: _recargar);
-          }
-          return RefreshIndicator(onRefresh: _recargar, child: _contenido(snap.data!));
-        },
+      body: VistaCarga<_Datos>(
+        carga: _carga,
+        error: (e) => ErrorReintentar(error: e, onReintentar: _recargar),
+        datos: (d) => RefreshIndicator(onRefresh: _recargar, child: _contenido(d)),
       ),
     );
   }

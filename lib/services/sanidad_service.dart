@@ -14,6 +14,7 @@ import '../config/api_config.dart';
 import 'api_client.dart';
 import 'auth_service.dart';
 import 'cambios.dart';
+import 'carga_local_primero.dart';
 import 'fotos_evidencia.dart';
 
 /// Resultado de intentar registrar una afectación.
@@ -71,7 +72,9 @@ class SanidadService {
     try {
       final r = await _client.get('/fitosanitario/resumen${loteId != null ? '?lote_id=$loteId' : ''}');
       return (r as Map<String, dynamic>);
-    } catch (_) {
+    } catch (e) {
+      // LENT-01: en el paso local, sin conteos guardados se espera al servidor (no se pintan plantas «sanas» de más).
+      if (e is SinCopiaLocal) rethrow;
       return const {}; // los conteos son un complemento: sin ellos igual se listan los lotes/plantas
     }
   }
@@ -495,6 +498,19 @@ class SanidadService {
   Future<List<AfectacionEnfermedad>> _historial({int? plantaId, int? loteId, int? loteDePlanta}) async {
     assert((plantaId == null) != (loteId == null));
     final filtro = plantaId != null ? 'planta_id=$plantaId' : 'lote_id=$loteId';
+    // LENT-01: paso local de CargaLocalPrimero: la copia del teléfono, sin red.
+    if (enLecturaSoloLocal) {
+      final todo = <AfectacionEnfermedad>[];
+      for (final t in TipoAfectacion.values) {
+        final local = await AlmacenamientoLocal.instance.leerRegistros(plantaId: plantaId, loteId: loteId, loteDePlanta: loteDePlanta, tipo: t);
+        if (local == null) throw const SinCopiaLocal();
+        todo.addAll(local);
+      }
+      final copia = await AlmacenamientoLocal.instance.leerCacheConFecha(AlmacenamientoLocal.claveDescarga(plantaId: plantaId, loteId: loteId)) ??
+          await AlmacenamientoLocal.instance.leerCacheConFecha(AlmacenamientoLocal.claveDescarga(loteId: loteDePlanta));
+      anotarLecturaLocal(copia?.fecha);
+      return _ordenar(todo);
+    }
     try {
       final data = await _client.get('/fitosanitario/afectaciones?$filtro&estado=ABIERTA,EN_SEGUIMIENTO,RESUELTA', usarCache: false) as List<dynamic>;
       final lista = data.map((e) => AfectacionEnfermedad.fromJson(e as Map<String, dynamic>)).toList();

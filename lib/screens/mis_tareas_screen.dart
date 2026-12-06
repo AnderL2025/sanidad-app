@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/tarea.dart';
+import '../services/carga_local_primero.dart';
 import '../services/erp_service.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
 import '../utils/planta.dart';
 import '../widgets/error_reintentar.dart';
+import '../widgets/vista_carga.dart';
 import 'registrar_tratamiento_screen.dart';
 import 'tarea_inspeccion_screen.dart';
 
@@ -21,15 +23,11 @@ class MisTareasScreen extends StatefulWidget {
 class _MisTareasScreenState extends State<MisTareasScreen> {
   final _erp = ErpService();
   final _sanidad = SanidadService();
-  late Future<List<TareaSanidad>> _future = _erp.laboresVigentes(_sanidad);
+  late CargaLocalPrimero<List<TareaSanidad>> _carga = CargaLocalPrimero(() => _erp.laboresVigentes(_sanidad)); // LENT-01
 
   Future<void> _recargar() async {
-    setState(() {
-      _future = _erp.laboresVigentes(_sanidad);
-    });
-    try {
-      await _future;
-    } catch (_) {}
+    setState(() => _carga = CargaLocalPrimero(() => _erp.laboresVigentes(_sanidad), usarLocal: false));
+    await _carga.listo;
   }
 
   Future<void> _abrir(TareaSanidad t) async {
@@ -44,12 +42,10 @@ class _MisTareasScreenState extends State<MisTareasScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Labores fitosanitarias')),
-      body: FutureBuilder<List<TareaSanidad>>(
-        future: _future,
-        builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (snap.hasError) return ErrorReintentar(error: snap.error, mensaje: textoErrorLabores(snap.error), onReintentar: _recargar);
-          final tareas = snap.data!;
+      body: VistaCarga<List<TareaSanidad>>(
+        carga: _carga,
+        error: (e) => ErrorReintentar(error: e, mensaje: textoErrorLabores(e), onReintentar: _recargar),
+        datos: (tareas) {
           return RefreshIndicator(
             onRefresh: _recargar,
             child: ListView.separated(

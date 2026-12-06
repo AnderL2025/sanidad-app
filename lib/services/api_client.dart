@@ -9,6 +9,7 @@ import '../utils/mensajes_error.dart';
 import 'almacenamiento_local.dart';
 import 'auth_service.dart';
 import 'cambios.dart';
+import 'carga_local_primero.dart';
 import 'cliente_http.dart';
 
 /// Texto de un error del servidor: `message` puede ser texto o lista (Sanidad, ERP y login).
@@ -102,6 +103,7 @@ class ApiClient {
   /// Envía la petición; ante un 401 renueva la sesión (refresh token) y la repite una sola vez.
   Future<http.Response> _enviar(String metodo, String path, Future<http.Response> Function(Map<String, String> h) peticion,
       {bool conContentType = false, Duration espera = esperaEnvio}) async {
+    if (enLecturaSoloLocal) throw const SinCopiaLocal(); // LENT-01: el paso local de una carga nunca usa la red
     final reloj = Stopwatch()..start();
     http.Response res;
     try {
@@ -143,6 +145,13 @@ class ApiClient {
   /// devuelve la última respuesta guardada (si existe).
   Future<dynamic> get(String path, {bool usarCache = true}) async {
     final clave = '$_prefijoCache$path';
+    // LENT-01: paso local de CargaLocalPrimero: solo lo guardado, sin red y sin tocar el aviso «Datos del …».
+    if (enLecturaSoloLocal) {
+      final g = usarCache ? await AlmacenamientoLocal.instance.leerCacheConFecha(clave) : null;
+      if (g == null || g.cuerpo.isEmpty) throw const SinCopiaLocal();
+      anotarLecturaLocal(g.fecha);
+      return jsonDecode(g.cuerpo);
+    }
     // Si ya se sabe que no hay conexión, se usa lo guardado sin esperar al servidor.
     if (usarCache && _esSanidad && sanidadSinConexion.value) {
       final local = await _leerGuardado(clave);

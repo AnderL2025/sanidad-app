@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/lote.dart';
 import '../services/api_client.dart';
+import '../services/carga_local_primero.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/vista_carga.dart';
 import 'historial_lote_screen.dart';
 import 'seleccionar_planta_screen.dart';
 
@@ -20,7 +22,7 @@ class SeleccionarLoteScreen extends StatefulWidget {
 
 class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
   final _service = SanidadService();
-  late Future<List<Lote>> _future = _service.obtenerLotes();
+  late CargaLocalPrimero<List<Lote>> _carga = CargaLocalPrimero(_service.obtenerLotes); // LENT-01
   String _q = '';
 
   String get _titulo {
@@ -58,24 +60,18 @@ class _SeleccionarLoteScreenState extends State<SeleccionarLoteScreen> {
   }
 
   Future<void> _recargar() async {
-    setState(() {
-      _future = _service.obtenerLotes();
-    });
-    try {
-      await _future;
-    } catch (_) {}
+    setState(() => _carga = CargaLocalPrimero(_service.obtenerLotes, usarLocal: false));
+    await _carga.listo;
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(_titulo)),
-      body: FutureBuilder<List<Lote>>(
-        future: _future,
-        builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (snap.hasError) return _Error(mensaje: textoErrorConsulta(snap.error), onReintentar: _recargar);
-          final lotes = snap.data!;
+      body: VistaCarga<List<Lote>>(
+        carga: _carga,
+        error: (e) => _Error(mensaje: textoErrorConsulta(e), onReintentar: _recargar),
+        datos: (lotes) {
           if (lotes.isEmpty) {
             return const _Mensaje(icono: Icons.grass, texto: 'No hay lotes registrados en el sistema.');
           }

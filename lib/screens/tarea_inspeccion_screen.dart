@@ -11,6 +11,7 @@ import '../models/severidad.dart';
 import '../models/tarea.dart';
 import '../services/api_client.dart';
 import '../services/cambios.dart';
+import '../services/carga_local_primero.dart';
 import '../services/erp_service.dart';
 import '../services/fotos_evidencia.dart';
 import '../services/sanidad_service.dart';
@@ -19,6 +20,7 @@ import '../widgets/dialogo_eliminar.dart';
 import '../widgets/error_reintentar.dart';
 import '../widgets/seccion_fotos.dart';
 import '../widgets/seccion_info.dart';
+import '../widgets/vista_carga.dart';
 import 'registrar_afectacion_screen.dart';
 import 'registrar_seguimiento_screen.dart';
 import 'registrar_tratamiento_screen.dart';
@@ -34,6 +36,7 @@ class _Datos {
   final int fotosFaltan; // DEF-19: fotos que pide el ERP para cerrar, sin contar las que esperan en el teléfono
   final int? faltantesErp; // `fotos_faltantes` recién pedido al ERP (null = sin respuesta)
   final int fotosLoteEnCola; // DEF-22: fotos del lote de esta labor que esperan en el teléfono
+  final bool deCopiaLocal = enLecturaSoloLocal; // LENT-01: aún no llega lo del servidor; no se finaliza con esto
 }
 
 /// Tarea «Inspeccion Fitosanitaria». Sirve para inspeccionar (una DETECCION por planta afectada;
@@ -49,23 +52,30 @@ class TareaInspeccionScreen extends StatefulWidget {
 class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
   final _sanidad = SanidadService();
   final _erp = ErpService();
-  late Future<_Datos> _future = _cargar();
+  late CargaLocalPrimero<_Datos> _carga = CargaLocalPrimero(_cargar); // LENT-01
   bool _finalizando = false;
   String? _error;
 
   TareaSanidad get _t => widget.tarea;
 
   Future<_Datos> _cargar() async {
-    final r = await Future.wait([_sanidad.obtenerLotes(), _sanidad.obtenerPlantasPorLote(_t.loteId), _sanidad.afectacionesDelLote(_t.loteId)]);
+    // LENT-01: todo a la vez; antes las fotos faltantes se pedían al ERP después de lo demás (una espera más).
+    // Solo con el dato recién pedido al ERP: el de la lista guardada puede ser viejo (en el paso local queda null).
+    final r = await Future.wait<Object?>([
+      _sanidad.obtenerLotes(),
+      _sanidad.obtenerPlantasPorLote(_t.loteId),
+      _sanidad.afectacionesDelLote(_t.loteId),
+      _sanidad.obtenerPendientes(),
+      _erp.fotosFaltantes(_t.id),
+    ]);
     final lote = (r[0] as List<Lote>).where((l) => l.id == _t.loteId).firstOrNull;
     if (lote == null) throw ApiException('El lote de esta labor no está disponible.');
     final ids = _t.plantas.map((p) => p.id).toSet();
     final plantas = (r[1] as List<Planta>).where((p) => _t.todoElLote || ids.contains(p.id)).toList();
     final delLote = r[2] as List<AfectacionEnfermedad>;
-    final pendientes = (await _sanidad.obtenerPendientes()).where((p) => p.tareaId == _t.id).toList();
+    final pendientes = (r[3] as List<RegistroPendiente>).where((p) => p.tareaId == _t.id).toList();
     final hallazgos = pendientes.where((p) => p.esDeteccion).length;
-    // Solo con el dato recién pedido al ERP: el de la lista guardada puede ser viejo.
-    final faltantesErp = await _erp.fotosFaltantes(_t.id);
+    final faltantesErp = r[4] as int?;
     final fotosFaltan = fotosQueFaltanParaCerrar(faltantesErp: faltantesErp, enCola: await FotosEvidencia.instance.porSubirDeLabor(_t.id));
     final fotosLote = (await FotosEvidencia.instance.enTelefono(eventoLocalId: eventoLocalDeLabor(_t.id))).where((f) => !f.rechazada).length;
     return _Datos(lote, plantas, afectacionesDeTarea(_t, delLote), delLote.where((a) => a.tareaId == _t.id && a.idLocal == null).length, pendientes, hallazgos,
@@ -94,11 +104,9 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
   Future<void> _recargar() async {
     setState(() {
       _error = null;
-      _future = _cargar();
+      _carga = CargaLocalPrimero(_cargar, usarLocal: false);
     });
-    try {
-      await _future;
-    } catch (_) {}
+    await _carga.listo;
   }
 
   Future<void> _reinspeccionar(AfectacionEnfermedad a) async {
@@ -267,14 +275,10 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(_t.tipo)),
-      body: FutureBuilder<_Datos>(
-        future: _future,
-        builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (snap.hasError) return ErrorReintentar(error: snap.error, mensaje: textoErrorLabores(snap.error), onReintentar: _recargar);
-          final d = snap.data!;
-          return RefreshIndicator(onRefresh: _recargar, child: _contenido(d));
-        },
+      body: VistaCarga<_Datos>(
+        carga: _carga,
+        error: (e) => ErrorReintentar(error: e, mensaje: textoErrorLabores(e), onReintentar: _recargar),
+        datos: (d) => RefreshIndicator(onRefresh: _recargar, child: _contenido(d)),
       ),
     );
   }
@@ -348,7 +352,7 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
           ),
         const SizedBox(height: 20),
         ElevatedButton.icon(
-          onPressed: _finalizando ? null : () => _finalizar(d),
+          onPressed: _finalizando || d.deCopiaLocal ? null : () => _finalizar(d),
           icon: const Icon(Icons.task_alt),
           label: Text(_finalizando ? 'Finalizando...' : 'Finalizar labor'),
         ),
