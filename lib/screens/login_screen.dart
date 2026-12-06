@@ -2,6 +2,7 @@ import '../theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'cambiar_clave_screen.dart';
 import 'home_screen.dart';
+import 'recuperar_clave_screen.dart';
 import '../services/api_client.dart' show textoError;
 import '../services/auth_service.dart';
 
@@ -50,6 +51,16 @@ class _LoginScreenState extends State<LoginScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _recuperarClave() async {
+    final cambiada = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const RecuperarClaveScreen()));
+    if (cambiada != true || !mounted) return;
+    setState(() {
+      _errorMessage = null;
+      _passwordCtrl.clear();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Contraseña cambiada. Ya puedes entrar con la nueva.')));
   }
 
   @override
@@ -187,10 +198,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 20),
                   TextButton(
-                    // Antes no hacía nada al tocarlo. La clave la restablece el administrador del sistema de login.
-                    onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content: Text('Pide a tu docente o al administrador del sistema que restablezca tu contraseña.'),
-                    )),
+                    // CLAVE-01: recuperación por correo con backend-login (antes solo decía que la pidiera al docente).
+                    onPressed: _loading ? null : _recuperarClave,
                     child: const Text('¿Olvidaste tu contraseña?'),
                   ),
                   const SizedBox(height: 40),

@@ -15,12 +15,24 @@ import 'cliente_http.dart';
 import '../utils/mensajes_error.dart';
 
 class AuthException implements Exception {
-  AuthException(this.message, {this.statusCode});
+  AuthException(this.message, {this.statusCode, this.delServidor, this.sinConexion = false});
   final String message; // MSG-01: siempre en lenguaje de usuario
   final int? statusCode;
+  final String? delServidor; // el texto tal como lo mandó el login (para decidir, no para mostrar)
+  final bool sinConexion;
   @override
   String toString() => message;
 }
+
+/// CLAVE-01: el enlace de recuperación no sirve (no existe, ya se usó o venció). La pantalla ofrece pedir otro.
+class EnlaceRecuperacionNoValido extends AuthException {
+  EnlaceRecuperacionNoValido(super.message, {required this.vencido, super.statusCode, super.delServidor});
+  final bool vencido;
+}
+
+const String msgRecuperarSinConexion = 'Sin conexión: para recuperar la contraseña necesitas internet. Conéctate e inténtalo de nuevo.';
+const String msgEnlaceVencido = 'El enlace venció: dura 15 minutos. Pide otro enlace.';
+const String msgEnlaceNoValido = 'Ese enlace no es válido o ya se usó. Revisa que lo copiaste completo o pide otro enlace.';
 
 /// Login y sesión contra backend-login (puerto 3001).
 /// Separado de ApiClient porque vive en otro backend/puerto.
@@ -156,13 +168,68 @@ class AuthService {
   /// MSG-01: sin dirección del servidor ni IP en la pantalla; el detalle queda en el registro del teléfono.
   AuthException _sinConexion(String donde, Object e) {
     registrarDetalleTecnico('$donde ($_authBaseUrl)', e);
-    return AuthException(msgSinConexion);
+    return AuthException(msgSinConexion, sinConexion: true);
   }
 
   AuthException _rechazo(String donde, int codigo, dynamic cuerpo) {
     final delServidor = mensajeDelServidor(cuerpo);
     registrarDetalleTecnico('$donde → $codigo', delServidor ?? '(sin mensaje)');
-    return AuthException(mensajeParaUsuario(codigo, delServidor), statusCode: codigo);
+    return AuthException(mensajeParaUsuario(codigo, delServidor), statusCode: codigo, delServidor: delServidor);
+  }
+
+  // ───────────── CLAVE-01: recuperar la contraseña (sin sesión; backend-login, auth.controller.ts) ─────────────
+
+  /// POST /auth/recuperar {correo}. El login responde lo mismo exista o no el correo: se devuelve ese texto tal cual.
+  Future<String> solicitarRecuperacion(String correo) async {
+    final d = await _sinSesion('/auth/recuperar', () => httpClient.post(
+          Uri.parse('$_authBaseUrl/auth/recuperar'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'correo': correo.trim()}),
+        ));
+    final m = d is Map ? d['message']?.toString() : null;
+    return m != null && m.isNotEmpty && !esMensajeTecnico(m) ? m : 'Si el correo está registrado, recibirás un enlace de recuperación en unos minutos.';
+  }
+
+  /// GET /auth/verificar-token/:token. Se comprueba antes de pedir la contraseña nueva.
+  Future<void> verificarEnlaceRecuperacion(String token) =>
+      _sinSesion('/auth/verificar-token', () => httpClient.get(Uri.parse('$_authBaseUrl/auth/verificar-token/${Uri.encodeComponent(token)}')));
+
+  /// POST /auth/reset-password {token, newPassword}. El login cierra las demás sesiones de esa cuenta.
+  Future<void> restablecerClave(String token, String nuevaClave) => _sinSesion('/auth/reset-password', () => httpClient.post(
+        Uri.parse('$_authBaseUrl/auth/reset-password'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'token': token, 'newPassword': nuevaClave}),
+      ));
+
+  /// Petición sin sesión con los mensajes de la recuperación: sin red lo dice claro (no hay modo sin conexión) y los
+  /// 400 del enlace («Token inválido», «El enlace ha expirado») se traducen a lenguaje corriente.
+  Future<dynamic> _sinSesion(String ruta, Future<http.Response> Function() peticion) async {
+    final http.Response res;
+    try {
+      res = await peticion().timeout(const Duration(seconds: 12));
+    } on TimeoutException catch (e) {
+      throw _sinRedRecuperar(ruta, e);
+    } on SocketException catch (e) {
+      throw _sinRedRecuperar(ruta, e);
+    } on http.ClientException catch (e) {
+      throw _sinRedRecuperar(ruta, e);
+    }
+    final d = decodificar(res.body);
+    if (res.statusCode >= 200 && res.statusCode < 300) return d;
+    final e = _rechazo(ruta, res.statusCode, d);
+    final s = (e.delServidor ?? '').toLowerCase();
+    if (res.statusCode == 400 && s.contains('expirado')) {
+      throw EnlaceRecuperacionNoValido(msgEnlaceVencido, vencido: true, statusCode: 400, delServidor: e.delServidor);
+    }
+    if (res.statusCode == 400 && s.contains('token')) {
+      throw EnlaceRecuperacionNoValido(msgEnlaceNoValido, vencido: false, statusCode: 400, delServidor: e.delServidor);
+    }
+    throw e;
+  }
+
+  AuthException _sinRedRecuperar(String ruta, Object e) {
+    registrarDetalleTecnico('$ruta ($_authBaseUrl)', e);
+    return AuthException(msgRecuperarSinConexion, sinConexion: true);
   }
 
   static Future<bool>? _renovando;

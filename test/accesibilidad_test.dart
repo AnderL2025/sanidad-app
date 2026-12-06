@@ -19,6 +19,7 @@ import 'package:sanidad_uleam/screens/seleccionar_planta_screen.dart';
 import 'package:sanidad_uleam/screens/login_screen.dart';
 import 'package:sanidad_uleam/screens/mis_tareas_screen.dart';
 import 'package:sanidad_uleam/screens/pendientes_screen.dart';
+import 'package:sanidad_uleam/screens/recuperar_clave_screen.dart';
 import 'package:sanidad_uleam/screens/perfil_screen.dart';
 import 'package:sanidad_uleam/screens/registrar_afectacion_screen.dart';
 import 'package:sanidad_uleam/screens/registrar_seguimiento_screen.dart';
@@ -88,6 +89,7 @@ void main() {
     'Lista del catálogo': () => CatalogoItemsScreen(tipo: TipoCatalogo.values.first, puedeEditar: true),
     'Formulario del catálogo': () => CatalogoFormScreen(tipo: TipoCatalogo.values.first),
     'Anona (chat)': () => const ChatbotScreen(),
+    'Recuperar contraseña': () => const RecuperarClaveScreen(), // CLAVE-01
   };
 
   Future<void> abrir(WidgetTester t, Widget Function() pantalla, {double escala = 1}) async {
