@@ -44,7 +44,7 @@ class CatalogoSinDescargar extends ApiException {
 class SanidadService {
   SanidadService({ApiClient? cliente}) : _client = cliente ?? ApiClient();
 
-  final ApiClient _client; // backend de Sanidad (3007)
+  final ApiClient _client; // backend de Sanidad (3010)
   // ERP agronómico (3006); con ApiConfig.lotesDeSanidad (temporal) lotes y plantas salen del backend de Sanidad.
   late final ApiClient _erp = ApiConfig.lotesDeSanidad ? _client : ApiClient.erp();
   String get _rutaLotes => ApiConfig.lotesDeSanidad ? '/modo-prueba/lotes' : '/lotes';

@@ -4,7 +4,7 @@
 ///
 ///   flutter run --dart-define=API_HOST=192.168.1.50
 ///
-/// Puertos: 3001 = login (Freddy), 3006 = ERP agronómico (García), 3007 = backend de Sanidad.
+/// Puertos: 3001 = login (Freddy), 3006 = ERP agronómico (García), 3010 = backend de Sanidad.
 ///
 /// Para el APK de entrega (servidor de la granja) cada dirección se puede dar completa, también con https y sin puerto
 /// si el servidor está detrás de un proxy:
@@ -22,7 +22,7 @@ class ApiConfig {
   static const String _loginUrl = String.fromEnvironment('LOGIN_URL');
   static const String _erpUrl = String.fromEnvironment('ERP_URL');
 
-  static const String sanidadBase = _sanidadUrl != '' ? _sanidadUrl : 'http://$host:3007/api/v1';
+  static const String sanidadBase = _sanidadUrl != '' ? _sanidadUrl : 'http://$host:3010/api/v1';
   static const String loginBase = _loginUrl != '' ? _loginUrl : 'http://$host:3001';
   static const String erpBase = _erpUrl != '' ? _erpUrl : 'http://$host:3006/agronomia';
 

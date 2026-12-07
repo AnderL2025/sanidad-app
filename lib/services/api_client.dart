@@ -44,7 +44,7 @@ String textoErrorConsulta(Object? e) => e != null && ApiClient.esErrorDeRed(e)
     : textoError(e);
 
 /// Cliente HTTP con la sesión del usuario. Se usa para dos servidores:
-///  - `ApiClient()`      → backend de Sanidad (puerto 3007).
+///  - `ApiClient()`      → backend de Sanidad (puerto 3010).
 ///  - `ApiClient.erp()`  → ERP agronómico (puerto 3006): lotes, plantas, tareas, insumos.
 /// Ambos reciben el mismo `Authorization: Bearer`; si responden 401 se renueva la sesión una vez.
 class ApiClient {

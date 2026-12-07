@@ -43,3 +43,24 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/build/
+*.apk
+
+# Herramientas de JavaScript que no usa la app
+node_modules/
+yarn.lock
+
+# Ajustes locales, encargos, diarios e informes de trabajo (no son documentación del proyecto)
+.claude/
+.env
+CLAUDE.md
+PLAN_CLAUDE_CODE.md
+COMO_FUNCIONA.md
+PROMPT_*.md
+ESTADO_CIERRE.md
+PROGRESO*
+INFORME_*
+resultado-*.txt
+salida-claude.log
+# Imagen original de la mascota (la app usa assets/anona/*.webp)
+assets/Anona Cuerpo.jpg
