@@ -43,7 +43,12 @@ class _Datos {
 /// las sanas no se registran) y para reinspeccionar (un SEGUIMIENTO por cada afectación activa).
 class TareaInspeccionScreen extends StatefulWidget {
   final TareaSanidad tarea;
-  const TareaInspeccionScreen({super.key, required this.tarea});
+
+  /// Afectación que se venía a atender, cuando se llega desde Pendientes: se muestra la primera de la lista.
+  /// La labor se cierra entera, así que se siguen mostrando todas, pero sin obligar a buscarla entre ellas.
+  final int? afectacionDestacada;
+
+  const TareaInspeccionScreen({super.key, required this.tarea, this.afectacionDestacada});
 
   @override
   State<TareaInspeccionScreen> createState() => _TareaInspeccionScreenState();
@@ -167,6 +172,14 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
     }
     await Navigator.push(context, MaterialPageRoute(builder: (_) => RegistrarTratamientoScreen(tarea: labor)));
     if (mounted) _recargar();
+  }
+
+  /// Al llegar desde Pendientes, la afectación que se tocó va primero: es la que el usuario venía a atender.
+  List<AfectacionEnfermedad> _ordenParaMostrar(List<AfectacionEnfermedad> xs) {
+    final id = widget.afectacionDestacada;
+    if (id == null) return xs;
+    final i = xs.indexWhere((a) => a.registroId == id);
+    return i <= 0 ? xs : [xs[i], ...xs.sublist(0, i), ...xs.sublist(i + 1)];
   }
 
   /// La reinspección guardada en el teléfono para esta afectación, esté esperando turno o rechazada.
@@ -327,7 +340,7 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
                   style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                 ),
               ),
-              for (final a in d.afectaciones)
+              for (final a in _ordenParaMostrar(d.afectaciones))
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: _TarjetaAfectacion(

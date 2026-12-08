@@ -70,7 +70,13 @@ class _PendientesScreenState extends State<PendientesScreen> {
     final labor = i.labor!;
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => labor.esTratamiento ? RegistrarTratamientoScreen(tarea: labor) : TareaInspeccionScreen(tarea: labor)),
+      // La labor se cierra entera, así que se abre completa; pero la afectación que se tocó va primero,
+      // para no tener que buscarla entre las demás de la labor.
+      MaterialPageRoute(
+        builder: (_) => labor.esTratamiento
+            ? RegistrarTratamientoScreen(tarea: labor)
+            : TareaInspeccionScreen(tarea: labor, afectacionDestacada: i.afectacion.registroId),
+      ),
     );
     if (mounted) _recargar();
   }
