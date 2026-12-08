@@ -56,7 +56,14 @@ class ColaSincronizacion {
         // Se relee: enviar un evento anterior pudo resolver su dependencia.
         final r = await _local.pendiente(original.localId);
         if (r == null) continue;
-        final espera = r.dependeDe != null || tareasDetenidas.contains(r.tareaId);
+        // DEF-28 (pruebas en teléfono del 07/12): un registro rechazado detenía TODA su labor, también los que
+        // no dependían de él. Una reinspección que el servidor nunca podría aceptar —sobre una afectación sin
+        // tratar— dejó varada para siempre la reinspección válida de otra planta de la misma labor, y el
+        // usuario solo veía «se enviará al volver la conexión». Ahora la labor detenida frena únicamente lo que
+        // de verdad depende de ella: los pasos encadenados, que ya llevan su `depende_de`, y el cierre de la
+        // labor, que no puede darse por hecho si algo suyo no llegó.
+        final cierraLaLabor = r.operacion == OperacionCola.finalizarTarea;
+        final espera = r.dependeDe != null || (cierraLaLabor && tareasDetenidas.contains(r.tareaId));
         if (espera || (r.conError && !reintentarErrores)) {
           if (r.tareaId != null) tareasDetenidas.add(r.tareaId!);
           continue;

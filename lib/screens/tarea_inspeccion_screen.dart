@@ -169,9 +169,25 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
     if (mounted) _recargar();
   }
 
+  /// La reinspección guardada en el teléfono para esta afectación, esté esperando turno o rechazada.
+  RegistroPendiente? _reinspeccionGuardada(_Datos d, AfectacionEnfermedad a) {
+    for (final p in d.pendientes) {
+      if (p.operacion == OperacionCola.seguimiento &&
+          (a.idLocal != null ? p.dependeDe == a.idLocal : p.carga?['afectacion_id'] == a.registroId)) {
+        return p;
+      }
+    }
+    return null;
+  }
+
   /// La reinspección ya está guardada en el teléfono, a la espera de enviarse.
-  bool _reinspeccionEnCola(_Datos d, AfectacionEnfermedad a) => d.pendientes.any((p) =>
-      p.operacion == OperacionCola.seguimiento && (a.idLocal != null ? p.dependeDe == a.idLocal : p.carga?['afectacion_id'] == a.registroId));
+  ///
+  /// DEF-28: una que el servidor rechazó no cuenta como hecha. Antes sí, y la labor se daba por reinspeccionada
+  /// con un registro que no iba a llegar nunca; hay que quitarlo en Sincronización y volver a registrarlo bien.
+  bool _reinspeccionEnCola(_Datos d, AfectacionEnfermedad a) {
+    final p = _reinspeccionGuardada(d, a);
+    return p != null && !p.conError;
+  }
 
   /// Regla: con plantas concretas no se finaliza sin reinspeccionar sus afectaciones activas.
   /// Si la labor es de todo el lote se piden igual, y finalizar con alguna pendiente exige
@@ -311,7 +327,17 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
                   style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                 ),
               ),
-              for (final a in d.afectaciones) Padding(padding: const EdgeInsets.only(bottom: 10), child: _TarjetaAfectacion(afectacion: a, tareaId: _t.id, enCola: _reinspeccionEnCola(d, a), onReinspeccionar: () => _reinspeccionar(a), onTratar: () => _tratar(a))),
+              for (final a in d.afectaciones)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _TarjetaAfectacion(
+                    afectacion: a,
+                    tareaId: _t.id,
+                    enCola: _reinspeccionGuardada(d, a),
+                    onReinspeccionar: () => _reinspeccionar(a),
+                    onTratar: () => _tratar(a),
+                  ),
+                ),
             ]),
           ),
         SeccionInfo(
@@ -364,7 +390,7 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
 class _TarjetaAfectacion extends StatelessWidget {
   final AfectacionEnfermedad afectacion;
   final int tareaId;
-  final bool enCola;
+  final RegistroPendiente? enCola;
   final VoidCallback onReinspeccionar;
   final VoidCallback onTratar;
   const _TarjetaAfectacion({required this.afectacion, required this.tareaId, required this.enCola, required this.onReinspeccionar, required this.onTratar});
@@ -374,6 +400,7 @@ class _TarjetaAfectacion extends StatelessWidget {
     final a = afectacion;
     final hecho = a.eventoDeTarea(tareaId, tipo: 'SEGUIMIENTO');
     final sev = Severidad.deClave(a.severidad);
+    final cola = enCola;
     return Panel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(a.enfermedad ?? a.tipo.titulo, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.primary)),
@@ -382,7 +409,21 @@ class _TarjetaAfectacion extends StatelessWidget {
           style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
         ),
         const SizedBox(height: 8),
-        if (enCola)
+        // DEF-28: una reinspección rechazada decía «se enviará al volver la conexión» para siempre. El motivo
+        // solo se veía en Sincronización, así que el usuario esperaba un envío que no iba a ocurrir nunca.
+        if (cola != null && cola.conError)
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.error_outline, size: 18, color: AppColors.danger),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'No se pudo guardar esta reinspección: ${cola.error ?? 'el servidor no la aceptó'}\n'
+                'Quítala desde Sincronización y vuelve a registrarla.',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.danger),
+              ),
+            ),
+          ])
+        else if (cola != null)
           const Text('Reinspección guardada: se enviará al volver la conexión.', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.secondaryDark))
         else if (hecho != null)
           Row(children: [

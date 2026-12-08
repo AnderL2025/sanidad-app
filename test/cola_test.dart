@@ -379,4 +379,45 @@ void main() {
     await expectLater(detectar(), throwsA(isA<ApiException>()));
     expect(await cola12(), isEmpty);
   });
+
+  /// DEF-28 (pruebas en teléfono del 07/12/2026): una reinspección registrada con el APK viejo sobre una
+  /// afectación sin tratar la rechaza el servidor —regla del DEF-23— y, al marcar su labor como detenida,
+  /// dejaba varada para siempre la reinspección válida de otra planta de la misma labor. El usuario solo veía
+  /// «se enviará al volver la conexión» durante horas, teniendo conexión.
+  group('DEF-28: un registro rechazado no vara a los demás de su labor', () {
+    http.Response sinTratamiento() => http.Response(
+          jsonEncode({'message': 'Esta afectacion todavia no tiene un tratamiento: primero registra el tratamiento.'}),
+          409,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+
+    test('la reinspección válida de otra planta sí se envía', () async {
+      await reinspeccionar(enServidor(4)); // la que el servidor va a rechazar
+      await reinspeccionar(enServidor(7)); // la válida, de otra planta de la misma labor
+      srv.conRed = true;
+      srv.rechazo = (r) => r.url.path.endsWith('/afectaciones/4/seguimientos') ? sinTratamiento() : null;
+
+      final r = await cola.sincronizar();
+
+      expect(srv.tipos, ['SEGUIMIENTO'], reason: 'la válida llegó al servidor');
+      expect(srv.eventos.single['afectacion'], 7);
+      expect(r.rechazados, 1);
+      final pendientes = await cola12();
+      expect(pendientes, hasLength(1), reason: 'solo queda la rechazada');
+      expect(pendientes.single.conError, isTrue);
+      expect(pendientes.single.error, contains('tratamiento'));
+    });
+
+    test('pero el cierre de la labor sigue esperando a que todo lo suyo llegue', () async {
+      await reinspeccionar(enServidor(4));
+      await sanidad.encolarFinalizar(tarea39);
+      srv.conRed = true;
+      srv.rechazo = (r) => r.url.path.endsWith('/afectaciones/4/seguimientos') ? sinTratamiento() : null;
+
+      await cola.sincronizar();
+
+      expect(srv.tipos, isEmpty, reason: 'no se cierra una labor con un registro suyo sin enviar');
+      expect(await cola12(), hasLength(2));
+    });
+  });
 }
