@@ -27,7 +27,11 @@ bool _cubre(TareaSanidad t, AfectacionEnfermedad a) =>
 ///  - Tratada y sin seguimiento posterior: siempre aparece, con la fecha de su labor de reinspección
 ///    o, si no hay, el tratamiento más los días sugeridos.
 ///  - Ya reinspeccionada sin cerrarse (mejoró, sin cambios, empeoró): vuelve a aparecer cuando
-///    vence la siguiente, desde ese último seguimiento.
+///    vence la siguiente, contada desde ese último seguimiento.
+///
+/// La fecha planificada por el docente manda sobre la sugerencia de la app, pero solo mientras esté
+/// sin atender: una vez reinspeccionada en esa fecha o después, se vuelve a contar desde el último
+/// seguimiento (DEF-27).
 List<ItemPendiente> construirPendientes(
   List<AfectacionEnfermedad> afectaciones,
   List<TareaSanidad> labores,
@@ -55,9 +59,17 @@ List<ItemPendiente> construirPendientes(
           : iSeguimiento >= 0
               ? ev[iSeguimiento].fecha
               : (a.fechaUltimoEvento ?? a.fechaDeteccion));
-      final fecha = planificada ?? base?.add(Duration(days: diasReinspeccion)) ?? hoy;
+      // DEF-27 (pruebas en teléfono del 07/12): una afectación reinspeccionada hoy seguía saliendo como vencida
+      // en la fecha de su labor, mientras la pantalla de la labor decía que ya estaba hecha. La fecha del
+      // docente manda, pero solo mientras nadie la haya atendido: si la última reinspección es de esa fecha o
+      // posterior, esa labor ya quedó cumplida y toca contar los días desde esa reinspección.
+      final ultimaReinspeccion = !faltaTrasTratamiento && iSeguimiento >= 0 ? parseFecha(ev[iSeguimiento].fecha) : null;
+      final planificadaPendiente =
+          planificada != null && (ultimaReinspeccion == null || ultimaReinspeccion.isBefore(planificada)) ? planificada : null;
+      final fecha = planificadaPendiente ?? base?.add(Duration(days: diasReinspeccion)) ?? hoy;
       if (!faltaTrasTratamiento && fecha.isAfter(hoy)) continue; // la siguiente aún no vence
-      reinspecciones.add(ItemPendiente(tipo: TipoPendiente.reinspeccion, afectacion: a, labor: labor, fecha: fecha, fechaSugerida: planificada == null));
+      reinspecciones.add(ItemPendiente(
+          tipo: TipoPendiente.reinspeccion, afectacion: a, labor: labor, fecha: fecha, fechaSugerida: planificadaPendiente == null));
     }
   }
 
