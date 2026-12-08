@@ -61,6 +61,7 @@ ESTADO_CIERRE.md
 PROGRESO*
 INFORME_*
 resultado-*.txt
+pruebas.txt
 salida-claude.log
 # Imagen original de la mascota (la app usa assets/anona/*.webp)
 assets/Anona Cuerpo.jpg
