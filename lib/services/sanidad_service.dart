@@ -109,7 +109,11 @@ class SanidadService {
     final resumen = _porId(res[1]['plantas'], 'planta_id');
     final l = _lista(res[0]).map((e) {
       final m = Map<String, dynamic>.from(e as Map);
-      return Planta.fromJson({...m, ..._conteos(resumen[(m['id'] as num).toInt()])});
+      // DEF-26: el ERP no incluye `lote_id` en la lista de plantas (lo usa como filtro, no lo devuelve) y
+      // `Planta.fromJson` lo exige: sin él reventaba con «Null is not a subtype of num», con y sin conexión.
+      // Lo pone quien pregunta, que es el único que lo sabe con certeza. Va delante de `...m` para que, si
+      // algún día el servidor sí lo manda, gane el valor del servidor.
+      return Planta.fromJson({'lote_id': loteId, ...m, ..._conteos(resumen[(m['id'] as num).toInt()])});
     }).toList();
     l.sort((a, b) => compararNatural(a.codigoPlanta, b.codigoPlanta));
     return l;
