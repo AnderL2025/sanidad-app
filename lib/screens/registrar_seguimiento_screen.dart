@@ -1,4 +1,5 @@
 import '../utils/planta.dart';
+import '../utils/validar_eventos.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/severidad.dart';
@@ -51,6 +52,11 @@ class _RegistrarSeguimientoScreenState extends State<RegistrarSeguimientoScreen>
     final r = _resultado;
     if (r == null) {
       setState(() => _error = 'Indica el resultado de la reinspección.');
+      return;
+    }
+    // DEF-23: la pantalla solo ofrece «falsa alarma» si no hay tratamiento; se valida también al guardar.
+    if (bloqueoSeguimiento(_a, r) case final motivo?) {
+      setState(() => _error = motivo);
       return;
     }
     // DEF-13: la reinspección es de una labor: sin la foto mínima no se guarda.

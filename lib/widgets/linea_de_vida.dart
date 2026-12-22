@@ -8,10 +8,13 @@ import '../utils/linea_de_vida.dart';
 /// cuándo enfermó, con qué se trató, cuándo se recuperó y cuánto estuvo sana.
 /// Los tramos sanos van en gris y con la línea punteada, para que se distingan de un vistazo.
 class LineaDeVida extends StatelessWidget {
-  const LineaDeVida({super.key, required this.nodos, this.onTocarAfectacion});
+  const LineaDeVida({super.key, required this.nodos, this.onTocarAfectacion, this.claves = const {}});
 
   final List<NodoVida> nodos;
   final void Function(int registroId)? onTocarAfectacion;
+
+  /// Clave del capítulo de cada afectación (va en su detección), para que la barra de vida pueda llevar hasta él.
+  final Map<int, GlobalKey> claves;
 
   @override
   Widget build(BuildContext context) {
@@ -21,6 +24,7 @@ class LineaDeVida extends StatelessWidget {
       children: [
         for (var i = 0; i < nodos.length; i++)
           _Nodo(
+            key: nodos[i].tipo == TipoNodo.deteccion && nodos[i].registroId != null ? claves[nodos[i].registroId] : null,
             nodo: nodos[i],
             primero: i == 0,
             ultimo: i == nodos.length - 1,
@@ -46,7 +50,7 @@ class LineaDeVida extends StatelessWidget {
     };
 
 class _Nodo extends StatelessWidget {
-  const _Nodo({required this.nodo, required this.primero, required this.ultimo, this.onTocar});
+  const _Nodo({super.key, required this.nodo, required this.primero, required this.ultimo, this.onTocar});
 
   final NodoVida nodo;
   final bool primero;

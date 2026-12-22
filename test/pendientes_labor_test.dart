@@ -3,7 +3,17 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sanidad_uleam/models/afectacion_enfermedad.dart';
+import 'package:sanidad_uleam/models/lote.dart';
+import 'package:sanidad_uleam/models/planta.dart';
 import 'package:sanidad_uleam/models/registro_pendiente.dart';
+import 'package:sanidad_uleam/screens/enfermedad_planta_screen.dart';
+import 'package:sanidad_uleam/screens/mis_tareas_screen.dart';
+import 'package:sanidad_uleam/screens/planta_detalle_screen.dart';
+import 'package:sanidad_uleam/screens/registrar_tratamiento_screen.dart';
+import 'package:sanidad_uleam/widgets/barra_de_vida.dart';
+import 'package:sanidad_uleam/widgets/linea_eventos.dart';
+import 'package:sanidad_uleam/widgets/tarjeta_registro.dart';
 import 'package:sanidad_uleam/models/tarea.dart';
 import 'package:sanidad_uleam/screens/pendientes_screen.dart';
 import 'package:sanidad_uleam/screens/registrar_seguimiento_screen.dart';
@@ -160,10 +170,11 @@ void main() {
     });
 
     testWidgets('MEJ-03: con labor asignada avisa arriba y el aviso lleva a la sección', (t) async {
-      // Muchas por tratar delante: la sección de reinspecciones queda lejos, fuera de la pantalla.
+      // Muchas por tratar delante, con su labor de tratamiento (la 56, de la planta 16) para que ese grupo siga
+      // primero: la sección de reinspecciones queda lejos, fuera de la pantalla.
       final s = Servidor()
         ..afectaciones = [
-          for (var i = 0; i < 8; i++) afectacionJson(id: 20 + i, planta: 30 + i),
+          for (var i = 0; i < 8; i++) afectacionJson(id: 20 + i),
           afectacionTratada(),
         ];
       await abrir(t, s, const PendientesScreen());
@@ -230,7 +241,8 @@ void main() {
       final ys = [for (final g in grupos) t.getTopLeft(find.text(g)).dy];
       expect(ys, orderedEquals([...ys]..sort()), reason: 'primero lo que hay que hacer, al final lo hecho');
       // MEJ-07: el porqué del grupo «Por tratar» se explica una sola vez.
-      expect(find.textContaining('solo puedes cerrarlas si resultaron falsa alarma'), findsOneWidget);
+      expect(find.textContaining('aquí solo puedes cerrarla si resultó falsa alarma'), findsOneWidget);
+      expect(find.text('Registrar tratamiento'), findsNothing, reason: 'la labor de tratamiento 56 es de la planta 16, no de la 9');
       expect(find.text('Por tratar: todavía no tiene tratamiento.'), findsNothing);
       expect(find.text('Reinspeccionada: Controlada'), findsOneWidget);
       // MEJ-08: se avisa antes del botón; la regla de finalizar no cambia (labor de todo el lote: pide confirmación).
@@ -271,4 +283,180 @@ void main() {
       expect(find.text('Reinspección guardada: se enviará al volver la conexión.'), findsOneWidget);
     });
   });
+
+  double arriba(WidgetTester t, String texto) => t.getTopLeft(find.text(texto)).dy;
+
+  group('Segunda vuelta · Pendientes', () {
+    testWidgets('4: las reinspecciones con labor van antes que «Por tratar» si ninguna por tratar tiene labor', (t) async {
+      // La 7 (planta 9) no tiene labor de tratamiento: la 56 es de la planta 16. La reinspección sí tiene la 39.
+      final s = Servidor()..afectaciones = [afectacionJson(id: 7, planta: 9), afectacionTratada()];
+      await abrir(t, s, const PendientesScreen());
+      expect(arriba(t, 'Reinspecciones pendientes · 1'), lessThan(arriba(t, 'Por tratar · 1')));
+    });
+
+    testWidgets('4: si las dos tienen algo que hacer, se mantiene «Por tratar» primero', (t) async {
+      final s = Servidor()..afectaciones = [afectacionJson(), otraTratada()]; // la 4 tiene la labor de tratamiento 56
+      await abrir(t, s, const PendientesScreen());
+      expect(arriba(t, 'Por tratar · 1'), lessThan(arriba(t, 'Reinspecciones pendientes · 1')));
+    });
+
+    testWidgets('4: sin ninguna labor, el orden es el de siempre', (t) async {
+      final s = Servidor()
+        ..tareasCaidas = true
+        ..afectaciones = [afectacionJson(id: 7, planta: 9), afectacionTratada()];
+      await abrir(t, s, const PendientesScreen());
+      expect(arriba(t, 'Por tratar · 1'), lessThan(arriba(t, 'Reinspecciones pendientes · 1')));
+    });
+  });
+
+  group('Segunda vuelta · labores', () {
+    testWidgets('3: con labor de tratamiento el botón está, y si al tocarlo ya no existe lo explica sin abrirla', (t) async {
+      final s = Servidor()..afectaciones = [afectacionJson()];
+      await abrir(t, s, TareaInspeccionScreen(tarea: tareaInspeccionDe16()));
+      expect(find.text('Registrar tratamiento'), findsOneWidget);
+      expect(find.textContaining('«Registrar tratamiento» te lleva a ella.'), findsOneWidget);
+      s.sinLaborDeTratamiento = true; // la cerraron mientras la pantalla estaba abierta
+      await tocar(t, find.text('Registrar tratamiento'));
+      expect(find.byType(RegistrarTratamientoScreen), findsNothing);
+      expect(find.text('Sin labor de tratamiento'), findsOneWidget);
+    });
+
+    testWidgets('5: cada labor dice cuántas tiene por reinspeccionar y por tratar, igual que su pantalla', (t) async {
+      final s = Servidor()..afectaciones = [afectacionTratada(), otraTratada(), afectacionJson(id: 7, planta: 9)];
+      await abrir(t, s, const MisTareasScreen());
+      // La 39 es de todo el lote; la 56 (planta 16) ya trató la 4, así que no muestra cifras.
+      expect(find.text('2 por reinspeccionar'), findsOneWidget);
+      expect(find.text('1 por tratar'), findsOneWidget);
+      await tocar(t, find.text('Inspeccion Fitosanitaria'));
+      await t.scrollUntilVisible(find.text('Finalizar labor'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Quedan 2 afectaciones por reinspeccionar.'), findsOneWidget);
+      expect(find.text('Por tratar · 1', skipOffstage: false), findsOneWidget);
+    });
+
+    testWidgets('5: lo guardado sin enviar en la labor ya no cuenta en su tarjeta', (t) async {
+      final s = Servidor()..afectaciones = [afectacionTratada(), otraTratada()];
+      await abrir(t, s, const MisTareasScreen(), cola: [reinspeccionEnCola(4)]);
+      expect(find.text('1 por reinspeccionar'), findsOneWidget);
+    });
+
+    testWidgets('5: sin las afectaciones la lista se muestra igual, sin cifras', (t) async {
+      final s = Servidor()
+        ..sanidadCaida = true
+        ..afectaciones = [afectacionTratada()];
+      await abrir(t, s, const MisTareasScreen());
+      expect(find.text('Inspeccion Fitosanitaria'), findsOneWidget);
+      expect(find.textContaining('por reinspeccionar'), findsNothing);
+    });
+  });
+
+  group('Segunda vuelta · historial', () {
+    // Cuatro afectaciones ya curadas en 2025 alargan la línea; la última, abierta, queda fuera de la pantalla.
+    List<Map<String, dynamic>> historia() => [
+          for (var i = 0; i < 4; i++)
+            {
+              ...afectacionJson(id: 30 + i, estado: 'RESUELTA', eventos: [
+                {'id': 100 + i, 'tipo_evento': 'SEGUIMIENTO', 'tarea_id': 39, 'resultado': 'CONTROLADA', 'estado': 'REGISTRADO', 'fecha': '2025-0${2 * i + 2}-10'},
+              ]),
+              'nombre': 'Antracnosis',
+              'tipo': 'ENFERMEDAD',
+              'fecha_deteccion': '2025-0${2 * i + 2}-01',
+            },
+          afectacionTratada(),
+        ];
+
+    Widget ficha() => PlantaDetalleScreen(
+          planta: Planta.fromJson({'id': 16, 'lote_id': 1, 'codigo_planta': 'T001-L1-F03C04', 'fecha_siembra': '2025-01-01'}),
+          lote: Lote.fromJson({'id': 1, 'codigo_lote': 'T001-L1', 'nombre_lote': 'Lote 1'}),
+        );
+
+    Future<void> tocarFinalDeLaBarra(WidgetTester t) async {
+      final barra = find.descendant(of: find.byType(BarraDeVida), matching: find.byType(GestureDetector)).first;
+      await t.ensureVisible(barra);
+      await t.pumpAndSettle();
+      final r = t.getRect(barra);
+      await t.tapAt(Offset(r.right - 3, r.center.dy)); // hoy: la afectación abierta
+    }
+
+    final capitulo = find.text('Afectada por Perforador del fruto');
+
+    testWidgets('6: la barra está arriba del historial, se describe en una frase y tocar un tramo baja a su capítulo', (t) async {
+      final s = Servidor()..afectaciones = historia();
+      await abrir(t, s, ficha());
+      expect(find.byType(BarraDeVida), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp(r'^Vida de la planta: de \d+ meses, \d+ sana y \d+ con afectaciones\. Hoy sigue afectada\.$')), findsOneWidget);
+      Finder enLaBarra(String x) => find.descendant(of: find.byType(BarraDeVida), matching: find.text(x));
+      expect(enLaBarra('5'), findsOneWidget, reason: 'cinco afectaciones');
+      expect(find.text('5'), findsOneWidget, reason: 'ya no se repite en las casillas de la planta');
+      expect(enLaBarra('Afectada'), findsOneWidget, reason: 'hoy no lleva días sana');
+      expect(enLaBarra('Severa'), findsOneWidget);
+      expect(enLaBarra('La más grave: Antracnosis'), findsOneWidget);
+      expect(t.getTopLeft(find.byType(BarraDeVida)).dy, lessThan(t.getTopLeft(find.text('Lo que le ha pasado a esta planta, del primer registro al último. Toca un paso para ver su ficha.')).dy));
+      expect(capitulo.hitTestable(), findsNothing);
+      await tocarFinalDeLaBarra(t);
+      await t.pumpAndSettle();
+      expect(capitulo.hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('6: con «reducir movimiento» baja al capítulo sin animación', (t) async {
+      t.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final s = Servidor()..afectaciones = historia();
+      await abrir(t, s, ficha());
+      await tocarFinalDeLaBarra(t);
+      await t.pump(); // un solo cuadro: sin animación ya tiene que estar ahí
+      expect(capitulo.hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('6: con la letra al doble no se desborda', (t) async {
+      t.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      final s = Servidor()..afectaciones = historia();
+      await abrir(t, s, ficha());
+      expect(find.byType(BarraDeVida), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('7: la ficha no repite la cronología: la resume en una línea y vuelve al historial', (t) async {
+      final a = AfectacionEnfermedad.fromJson({
+        ...afectacionTratada(),
+        'registrado_por_nombre': 'Estudiante Nueve',
+        'eventos': [
+          {'id': 8, 'tipo_evento': 'TRATAMIENTO', 'tarea_id': 56, 'insumo': 'Insecticida', 'estado': 'REGISTRADO', 'fecha': '2026-10-16'},
+          {'id': 9, 'tipo_evento': 'SEGUIMIENTO', 'tarea_id': 39, 'resultado': 'MEJORO', 'estado': 'REGISTRADO', 'fecha': '2026-10-30'},
+        ],
+      });
+      await abrir(
+        t,
+        Servidor(),
+        EnfermedadPlantaScreen(
+          nombre: 'Perforador del fruto',
+          codigo: 'antracnosis',
+          cientifico: 'Colletotrichum',
+          nivel: 'Alto',
+          codigoPlanta: 'T001-L1-F03C04',
+          registros: [ItemHistorial.deServidor(a)],
+        ),
+      );
+      expect(find.byType(LineaEventos), findsNothing);
+      expect(find.text('Detecciones en esta planta'), findsNothing);
+      expect(find.text('Detectada el 14 oct 2026.'), findsOneWidget);
+      expect(find.text('Colletotrichum'), findsOneWidget);
+      await t.scrollUntilVisible(find.text('Registrado por Estudiante Nueve'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Fotos de evidencia'), findsOneWidget);
+      await t.scrollUntilVisible(find.text('Ver su evolución en el historial'), -200, scrollable: find.byType(Scrollable).first);
+      await tocar(t, find.text('Ver su evolución en el historial'));
+      expect(find.byType(EnfermedadPlantaScreen), findsNothing);
+    });
+  });
 }
+
+/// Labor de inspección solo de la planta 16 (la que cubre la labor de tratamiento 56).
+TareaSanidad tareaInspeccionDe16() => TareaSanidad.fromJson({
+      'id': 39,
+      'lote_id': 1,
+      'tipo': 'Inspeccion Fitosanitaria',
+      'plantas': [
+        {'id': 16, 'codigo_planta': 'T001-L1-F03C04'},
+      ],
+    });
+

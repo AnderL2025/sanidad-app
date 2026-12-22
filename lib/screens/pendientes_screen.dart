@@ -134,23 +134,47 @@ class _PendientesScreenState extends State<PendientesScreen> {
               Text('No hay pendientes', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             ]),
           ),
-        if (porTratar.isNotEmpty)
-          SeccionInfo(
-            titulo: 'Por tratar · ${porTratar.length}',
-            icono: EstadoSanidad.porTratar.icono,
-            color: EstadoSanidad.porTratar.color, // COLOR-01: los mismos colores del estado en toda la app
-            hijo: _grupo(porTratar, 'tratamiento'),
-          ),
-        if (reinspecciones.isNotEmpty)
-          SeccionInfo(
-            key: _claveReinspecciones,
-            titulo: 'Reinspecciones pendientes · ${reinspecciones.length}',
-            icono: EstadoSanidad.enSeguimiento.icono,
-            color: EstadoSanidad.enSeguimiento.color,
-            hijo: _grupo(reinspecciones, 'reinspección'),
-          ),
+        // Primero lo que se puede hacer ahora: los grupos con alguna labor asignada van antes que los que solo
+        // informan. Antes «Por tratar» iba siempre arriba aunque ninguna tuviera labor, y las reinspecciones, que sí
+        // se podían registrar, quedaban al fondo. Dentro de cada grupo se mantiene su orden.
+        for (final g in _ordenarGrupos([
+          if (porTratar.isNotEmpty)
+            (
+              items: porTratar,
+              seccion: SeccionInfo(
+                titulo: 'Por tratar · ${porTratar.length}',
+                icono: EstadoSanidad.porTratar.icono,
+                color: EstadoSanidad.porTratar.color, // COLOR-01: los mismos colores del estado en toda la app
+                hijo: _grupo(porTratar, 'tratamiento'),
+              ),
+            ),
+          if (reinspecciones.isNotEmpty)
+            (
+              items: reinspecciones,
+              seccion: SeccionInfo(
+                key: _claveReinspecciones,
+                titulo: 'Reinspecciones pendientes · ${reinspecciones.length}',
+                icono: EstadoSanidad.enSeguimiento.icono,
+                color: EstadoSanidad.enSeguimiento.color,
+                hijo: _grupo(reinspecciones, 'reinspección'),
+              ),
+            ),
+        ]))
+          g,
       ]),
     );
+  }
+
+  /// Grupos con alguna acción disponible (una labor asignada) primero; los solo informativos después.
+  /// El orden entre grupos del mismo tipo se conserva.
+  static List<Widget> _ordenarGrupos(List<({List<ItemPendiente> items, Widget seccion})> grupos) {
+    bool accionable(List<ItemPendiente> xs) => xs.any((i) => i.labor != null);
+    return [
+      for (final g in grupos)
+        if (accionable(g.items)) g.seccion,
+      for (final g in grupos)
+        if (!accionable(g.items)) g.seccion,
+    ];
   }
 
   /// MEJ-04: «Sin labor asignada: el docente debe planificarla» se repetía en cada tarjeta y llenaba la

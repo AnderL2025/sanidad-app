@@ -1,9 +1,13 @@
 import 'package:material_ui/material_ui.dart';
+import '../models/afectacion_enfermedad.dart';
+import '../models/estado_sanidad.dart';
+import '../models/registro_pendiente.dart';
 import '../models/tarea.dart';
 import '../services/carga_local_primero.dart';
 import '../services/erp_service.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/conteo_labor.dart';
 import '../utils/fecha.dart';
 import '../utils/planta.dart';
 import '../widgets/error_reintentar.dart';
@@ -20,13 +24,38 @@ class MisTareasScreen extends StatefulWidget {
   State<MisTareasScreen> createState() => _MisTareasScreenState();
 }
 
+typedef _Conteo = ({int porReinspeccionar, int porTratar});
+
+class _Datos {
+  _Datos(this.tareas, this.conteos);
+  final List<TareaSanidad> tareas;
+  final Map<int, _Conteo>? conteos; // por id de labor; null = no se pudieron contar (se muestra la lista igual)
+}
+
 class _MisTareasScreenState extends State<MisTareasScreen> {
   final _erp = ErpService();
   final _sanidad = SanidadService();
-  late CargaLocalPrimero<List<TareaSanidad>> _carga = CargaLocalPrimero(() => _erp.laboresVigentes(_sanidad)); // LENT-01
+  late CargaLocalPrimero<_Datos> _carga = CargaLocalPrimero(_cargar); // LENT-01
+
+  /// Las labores y, a la vez, lo que hay dentro de cada una. Las afectaciones son un complemento: sin ellas la
+  /// lista se muestra igual, solo sin las cifras.
+  Future<_Datos> _cargar() async {
+    final r = await Future.wait<Object?>([
+      _erp.laboresVigentes(_sanidad),
+      _sanidad.afectacionesActivas().then<List<AfectacionEnfermedad>?>((x) => x).catchError((Object e) {
+        if (e is SinCopiaLocal) throw e;
+        return null;
+      }),
+      _sanidad.obtenerPendientes().catchError((Object _) => const <RegistroPendiente>[]),
+    ]);
+    final tareas = r[0] as List<TareaSanidad>;
+    final afectaciones = r[1] as List<AfectacionEnfermedad>?;
+    final cola = r[2] as List<RegistroPendiente>;
+    return _Datos(tareas, afectaciones == null ? null : {for (final t in tareas) t.id: pendientesDeLabor(t, afectaciones, cola)});
+  }
 
   Future<void> _recargar() async {
-    setState(() => _carga = CargaLocalPrimero(() => _erp.laboresVigentes(_sanidad), usarLocal: false));
+    setState(() => _carga = CargaLocalPrimero(_cargar, usarLocal: false));
     await _carga.listo;
   }
 
@@ -42,10 +71,11 @@ class _MisTareasScreenState extends State<MisTareasScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Labores fitosanitarias')),
-      body: VistaCarga<List<TareaSanidad>>(
+      body: VistaCarga<_Datos>(
         carga: _carga,
         error: (e) => ErrorReintentar(error: e, mensaje: textoErrorLabores(e), onReintentar: _recargar),
-        datos: (tareas) {
+        datos: (d) {
+          final tareas = d.tareas;
           return RefreshIndicator(
             onRefresh: _recargar,
             child: ListView.separated(
@@ -67,7 +97,7 @@ class _MisTareasScreenState extends State<MisTareasScreen> {
                         Text('No tienes labores pendientes', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                       ]),
                     )
-                  : _TarjetaTarea(tarea: tareas[i], onTap: () => _abrir(tareas[i]));
+                  : _TarjetaTarea(tarea: tareas[i], conteo: d.conteos?[tareas[i].id], onTap: () => _abrir(tareas[i]));
               },
             ),
           );
@@ -79,8 +109,9 @@ class _MisTareasScreenState extends State<MisTareasScreen> {
 
 class _TarjetaTarea extends StatelessWidget {
   final TareaSanidad tarea;
+  final _Conteo? conteo;
   final VoidCallback onTap;
-  const _TarjetaTarea({required this.tarea, required this.onTap});
+  const _TarjetaTarea({required this.tarea, required this.onTap, this.conteo});
 
   @override
   Widget build(BuildContext context) {
@@ -113,6 +144,17 @@ class _TarjetaTarea extends StatelessWidget {
                 Text(t.tipo, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: AppColors.primary)),
                 Text('${t.lote ?? 'Lote ${t.loteId}'} · $alcance', style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
                 if (fecha != null) Text('Fecha: ${fechaCorta(fecha)}', style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
+                // Qué hay dentro de la labor, con los colores de estado de toda la app: así se entiende por qué
+                // varias reinspecciones de Pendientes caen en una sola labor.
+                if (conteo case final c? when c.porReinspeccionar > 0 || c.porTratar > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Wrap(spacing: 6, runSpacing: 6, children: [
+                      if (c.porReinspeccionar > 0)
+                        _Cifra(estado: EstadoSanidad.enSeguimiento, texto: '${c.porReinspeccionar} por reinspeccionar'),
+                      if (c.porTratar > 0) _Cifra(estado: EstadoSanidad.porTratar, texto: '${c.porTratar} por tratar'),
+                    ]),
+                  ),
                 if (t.observacion?.trim().isNotEmpty == true)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
@@ -126,4 +168,22 @@ class _TarjetaTarea extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Una cifra de la labor con el color e ícono de su estado (el texto la dice entera: no depende del color).
+class _Cifra extends StatelessWidget {
+  const _Cifra({required this.estado, required this.texto});
+  final EstadoSanidad estado;
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(color: estado.fondo, borderRadius: BorderRadius.circular(999)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(estado.icono, size: 14, color: estado.color),
+          const SizedBox(width: 4),
+          Flexible(child: Text(texto, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: estado.color))),
+        ]),
+      );
 }

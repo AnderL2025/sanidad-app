@@ -15,6 +15,7 @@ import '../widgets/vista_carga.dart';
 import '../utils/agrupar_enfermedades.dart';
 import '../utils/fecha.dart';
 import '../utils/linea_de_vida.dart';
+import '../widgets/barra_de_vida.dart';
 import '../widgets/linea_de_vida.dart';
 import '../widgets/botones_barra.dart';
 import '../widgets/filtros_historial.dart';
@@ -47,6 +48,17 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
   final _service = SanidadService();
   late CargaLocalPrimero<_Datos> _carga = CargaLocalPrimero(_cargar); // LENT-01
   FiltroHistorial _filtro = const FiltroHistorial();
+  final _capitulos = <int, GlobalKey>{}; // registroId → capítulo de la línea de vida, para llegar desde la barra
+
+  GlobalKey _claveDe(int id) => _capitulos.putIfAbsent(id, GlobalKey.new);
+
+  /// Baja hasta el capítulo de esa afectación. Sin animación si el teléfono pide reducir movimiento.
+  void _irACapitulo(int id) {
+    final ctx = _capitulos[id]?.currentContext;
+    if (ctx == null) return; // oculta por el filtro
+    final quieto = MediaQuery.disableAnimationsOf(context);
+    Scrollable.ensureVisible(ctx, alignment: 0.1, duration: quieto ? Duration.zero : const Duration(milliseconds: 350), curve: Curves.easeOut);
+  }
 
   Future<_Datos> _cargar() async {
     // LENT-01: la cola del teléfono se lee mientras se espera al servidor.
@@ -130,17 +142,25 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
       incluir: (a) => _filtro.cumple(a.tipo, a.fechaDeteccion),
     );
     final hayPasos = nodos.any((n) => n.registroId != null);
-    return ListView(
+    // La barra cuenta toda la vida de la planta: no se filtra.
+    final vida = resumenDeVida(d.afectaciones, hoyEcuador(), fechaSiembra: widget.planta.fechaSiembra);
+    // Una columna y no un ListView: el ListView construye solo lo que está cerca de la pantalla, y la barra tiene que
+    // poder llevar a un capítulo que aún no se ve.
+    return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-      children: [
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _DatosPlanta(planta: widget.planta, lote: widget.lote, estado: estadoDesdeAfectaciones(d.servidor.map((i) => i.estadoAfectacion))),
-        const SizedBox(height: 12),
-        Row(children: [
-          _Tile(icono: Icons.fact_check_outlined, valor: '${d.servidor.length}', etiqueta: d.servidor.length == 1 ? 'Afectación' : 'Afectaciones'),
-          const SizedBox(width: 10),
-          _Tile(icono: Icons.event_outlined, valor: ultima == null ? '—' : haceCuanto(ultima), etiqueta: 'Última detección', pequeno: true),
-        ]),
+        // Con la barra de vida estas cifras se repetían (y contaban también las anuladas, así que podían no coincidir):
+        // solo se muestran si la planta no tiene barra.
+        if (vida == null) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            _Tile(icono: Icons.fact_check_outlined, valor: '${d.servidor.length}', etiqueta: d.servidor.length == 1 ? 'Afectación' : 'Afectaciones'),
+            const SizedBox(width: 10),
+            _Tile(icono: Icons.event_outlined, valor: ultima == null ? '—' : haceCuanto(ultima), etiqueta: 'Última detección', pequeno: true),
+          ]),
+        ],
         if (d.pendientes.isNotEmpty)
           SeccionInfo(
             titulo: 'Pendientes de enviar · ${d.pendientes.length}',
@@ -166,6 +186,10 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
             titulo: 'Historial fitosanitario',
             icono: Icons.history,
             hijo: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (vida != null) ...[
+                BarraDeVida(resumen: vida, onTocarAfectacion: _irACapitulo),
+                const SizedBox(height: 14),
+              ],
               const Text(
                 'Lo que le ha pasado a esta planta, del primer registro al último. Toca un paso para ver su ficha.',
                 style: TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.35),
@@ -185,6 +209,7 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
               else
                 LineaDeVida(
                   nodos: nodos,
+                  claves: {for (final a in d.afectaciones) a.registroId: _claveDe(a.registroId)},
                   onTocarAfectacion: (id) {
                     final clave = d.servidor.where((i) => i.afectacionId == id).map((i) => i.clave).firstOrNull;
                     final g = grupos.where((x) => x.clave == clave).firstOrNull;
@@ -194,7 +219,7 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
             ]),
           ),
         if (grupos.isNotEmpty) _asistente(grupos.first),
-      ],
+      ]),
     );
   }
 

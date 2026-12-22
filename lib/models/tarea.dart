@@ -157,6 +157,14 @@ Map<int, bool> consumeInsumosPorTipo(dynamic respuesta) {
   };
 }
 
+/// ¿La labor alcanza a la planta de esta afectación? Mismo lote y, si no es de todo el lote, la planta en su lista.
+bool laborCubre(TareaSanidad t, AfectacionEnfermedad a) =>
+    t.loteId == a.loteId && (t.todoElLote || t.plantas.any((p) => p.id == a.plantaId));
+
+/// Labor de tratamiento asignada que permite tratar esta afectación (null si no hay ninguna).
+TareaSanidad? laborDeTratamientoPara(List<TareaSanidad> labores, AfectacionEnfermedad a) =>
+    labores.where((t) => t.esTratamiento && laborCubre(t, a)).firstOrNull;
+
 /// Afectaciones que le tocan a la tarea: las activas de sus plantas (o del lote si la tarea es de todo
 /// el lote) y las que ya recibieron un evento de esta tarea, aunque ese evento las haya cerrado.
 /// Solo se omite un hallazgo nuevo de esta misma labor que aún no tiene ningún evento: recién se

@@ -67,8 +67,6 @@ class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
   @override
   Widget build(BuildContext context) {
     final r = widget.registros;
-    final primera = r.isEmpty ? null : r.last.fecha;
-    final ultima = r.isEmpty ? null : r.first.fecha;
     final nivel = widget.nivel;
     final (fg, bg) = nivel != null && nivel.isNotEmpty ? NivelBadge.colores(nivel) : (AppColors.danger, AppColors.dangerSoft);
     return Scaffold(
@@ -99,36 +97,18 @@ class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
               ]),
               if (nivel != null && nivel.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                Row(children: [
+                // Wrap y no Row: en un teléfono pequeño la insignia no cabía junto al texto y se desbordaba.
+                Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 4, children: [
                   Text('Nivel de importancia: ', style: TextStyle(fontSize: 12.5, color: fg)),
                   NivelBadge(nivel),
                 ]),
               ],
             ]),
           ),
-          const Padding(
-            padding: EdgeInsets.only(top: 10),
-            child: Text('Afectación: lo detectado en esta planta y su evolución.', style: TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
-          ),
-          const SizedBox(height: 12),
-          Row(children: [
-            _Dato(valor: '${r.length}', etiqueta: r.length == 1 ? 'Detección' : 'Detecciones'),
-            const SizedBox(width: 10),
-            _Dato(valor: primera == null ? '—' : fechaCorta(primera), etiqueta: 'Primera vez', pequeno: true),
-            const SizedBox(width: 10),
-            _Dato(valor: ultima == null ? '—' : fechaCorta(ultima), etiqueta: 'Última vez', pequeno: true),
-          ]),
-          SeccionInfo(
-            titulo: 'Detecciones en esta planta',
-            icono: Icons.history,
-            hijo: Column(children: [
-              for (final i in r)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: TarjetaRegistro(item: i, mostrarPlanta: false, mostrarTitulo: false),
-                ),
-            ]),
-          ),
+          // Segunda vuelta (22/12): esta ficha repetía la cronología que ya cuenta la línea de vida del historial,
+          // de donde se llega. Aquí queda solo lo que la línea no da: la ficha técnica del catálogo, las fotos y
+          // quién registró. La cronología se resume en una línea, con el camino de vuelta.
+          _ResumenCronologia(registros: r, onVolver: () => Navigator.maybePop(context)),
           FutureBuilder<_Ficha>(
             future: _future,
             builder: (context, snap) {
@@ -145,6 +125,17 @@ class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
               }
               return _fichaTecnica(f, snap.data!.tratamientos);
             },
+          ),
+          SeccionInfo(
+            titulo: r.length == 1 ? 'Registro en esta planta' : 'Registros en esta planta',
+            icono: Icons.photo_library_outlined,
+            hijo: Column(children: [
+              for (final i in r)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: TarjetaRegistro(item: i, mostrarPlanta: false, mostrarTitulo: false, mostrarEventos: false),
+                ),
+            ]),
           ),
         ],
       ),
@@ -231,21 +222,32 @@ class _EnfermedadPlantaScreenState extends State<EnfermedadPlantaScreen> {
   }
 }
 
-class _Dato extends StatelessWidget {
-  final String valor;
-  final String etiqueta;
-  final bool pequeno;
-  const _Dato({required this.valor, required this.etiqueta, this.pequeno = false});
+/// La cronología de la afectación en una línea («3 detecciones · primera el 14 oct 2026 · última el 5 dic 2026»)
+/// y el enlace de vuelta a la línea de vida, donde está completa.
+class _ResumenCronologia extends StatelessWidget {
+  const _ResumenCronologia({required this.registros, required this.onVolver});
+  final List<ItemHistorial> registros; // del más reciente al más antiguo
+  final VoidCallback onVolver;
 
   @override
-  Widget build(BuildContext context) => Expanded(
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.border)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(valor, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: pequeno ? 14.5 : 22, fontWeight: FontWeight.w800, color: AppColors.primary)),
-            Text(etiqueta, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
-          ]),
+  Widget build(BuildContext context) {
+    final r = registros;
+    final texto = r.isEmpty
+        ? 'Sin detecciones en esta planta.'
+        : r.length == 1
+            ? 'Detectada el ${fechaCorta(r.first.fecha)}.'
+            : '${r.length} detecciones · primera el ${fechaCorta(r.last.fecha)} · última el ${fechaCorta(r.first.fecha)}.';
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: [
+        Text(texto, style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
+        TextButton.icon(
+          style: TextButton.styleFrom(minimumSize: const Size(48, 40), padding: const EdgeInsets.symmetric(horizontal: 4)),
+          onPressed: onVolver,
+          icon: const Icon(Icons.timeline, size: 18),
+          label: const Text('Ver su evolución en el historial'),
         ),
-      );
+      ]),
+    );
+  }
 }

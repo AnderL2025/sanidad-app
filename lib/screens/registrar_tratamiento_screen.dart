@@ -10,6 +10,7 @@ import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
 import '../utils/validaciones.dart';
+import '../utils/validar_eventos.dart';
 import '../widgets/campo_fecha.dart';
 import '../widgets/dialogo_eliminar.dart';
 import '../widgets/error_reintentar.dart';
@@ -99,6 +100,11 @@ class _RegistrarTratamientoScreenState extends State<RegistrarTratamientoScreen>
     final i = _insumo;
     if (a == null || i == null) {
       setState(() => _error = a == null ? 'Elige la afectación que tratas.' : 'Elige el insumo aplicado.');
+      return;
+    }
+    // Se valida también al guardar, no solo con los botones que se muestran.
+    if (bloqueoTratamiento(_t, a) case final motivo?) {
+      setState(() => _error = motivo);
       return;
     }
     if (!_formKey.currentState!.validate()) return;

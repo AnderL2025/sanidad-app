@@ -3,6 +3,7 @@ import '../models/afectacion_enfermedad.dart';
 import '../models/registro_pendiente.dart';
 import '../models/tarea.dart';
 import 'fecha.dart';
+import 'orden_eventos.dart';
 
 enum TipoPendiente { porTratar, reinspeccion }
 
@@ -19,9 +20,6 @@ class ItemPendiente {
 
 const _ordenSeveridad = {'SEVERA': 0, 'MODERADA': 1, 'LEVE': 2};
 
-bool _cubre(TareaSanidad t, AfectacionEnfermedad a) =>
-    t.loteId == a.loteId && (t.todoElLote || t.plantas.any((p) => p.id == a.plantaId));
-
 /// ¿Esta afectación ya tiene guardado en el teléfono un evento de este tipo, a la espera de enviarse?
 ///
 /// DEF-29: sin conexión, una reinspección registrada se queda en la cola y el servidor todavía no la conoce.
@@ -30,7 +28,7 @@ bool _cubre(TareaSanidad t, AfectacionEnfermedad a) =>
 /// cuando todavía no llegó al servidor, y por el id de la afectación cuando sí.
 ///
 /// DEF-28: una que el servidor rechazó no cuenta como hecha; hay que quitarla en Sincronización y repetirla.
-bool _enCola(List<RegistroPendiente> cola, AfectacionEnfermedad a, OperacionCola op) => cola.any((p) =>
+bool guardadoEnCola(List<RegistroPendiente> cola, AfectacionEnfermedad a, OperacionCola op) => cola.any((p) =>
     p.operacion == op &&
     !p.conError &&
     (a.idLocal != null ? p.dependeDe == a.idLocal : p.carga?['afectacion_id'] == a.registroId));
@@ -58,16 +56,16 @@ List<ItemPendiente> construirPendientes(
 
   for (final a in afectaciones) {
     // DEF-29: lo ya registrado en el teléfono no se vuelve a pedir, aunque el servidor todavía no lo sepa.
-    if (_enCola(enCola, a, OperacionCola.seguimiento) || _enCola(enCola, a, OperacionCola.tratamiento)) continue;
+    if (guardadoEnCola(enCola, a, OperacionCola.seguimiento) || guardadoEnCola(enCola, a, OperacionCola.tratamiento)) continue;
     // DEF-23: «por tratar» es no tener tratamiento vigente, no solo estar ABIERTA. Así vuelven a la lista las que un
     // seguimiento sin tratamiento dejó EN_SEGUIMIENTO antes de la corrección del servidor.
     if (a.porTratar) {
-      final labor = labores.where((t) => t.esTratamiento && _cubre(t, a)).firstOrNull;
+      final labor = laborDeTratamientoPara(labores, a);
       porTratar.add(ItemPendiente(tipo: TipoPendiente.porTratar, afectacion: a, labor: labor));
     } else if (a.estado == 'EN_SEGUIMIENTO') {
-      final labor = labores.where((t) => !t.esTratamiento && _cubre(t, a)).firstOrNull;
+      final labor = labores.where((t) => !t.esTratamiento && laborCubre(t, a)).firstOrNull;
       final planificada = parseFecha(labor?.fechaFin ?? labor?.fechaInicio);
-      final ev = a.eventos.where((e) => e.estado != 'ANULADO').toList();
+      final ev = eventosEnOrden(a);
       final iTratamiento = ev.lastIndexWhere((e) => e.esTratamiento);
       final iSeguimiento = ev.lastIndexWhere((e) => !e.esTratamiento);
       final faltaTrasTratamiento = iTratamiento >= 0 && iSeguimiento < iTratamiento;
@@ -83,7 +81,18 @@ List<ItemPendiente> construirPendientes(
       final ultimaReinspeccion = !faltaTrasTratamiento && iSeguimiento >= 0 ? parseFecha(ev[iSeguimiento].fecha) : null;
       final planificadaPendiente =
           planificada != null && (ultimaReinspeccion == null || ultimaReinspeccion.isBefore(planificada)) ? planificada : null;
-      final fecha = planificadaPendiente ?? base?.add(Duration(days: diasReinspeccion)) ?? hoy;
+      // Error del teléfono (22/12): «Mancha blanca de la hoja», detectada y tratada el 7 dic en una labor planificada
+      // para el 5 dic, salía «Atrasada 17 días · desde el 5 dic», una fecha anterior a la propia detección. La fecha
+      // que se muestra nunca es anterior al último evento: si la planificada lo es, se usa la de ese evento.
+      final ultimoEvento = _masReciente([
+        parseFecha(a.fechaDeteccion),
+        parseFecha(a.fechaUltimoEvento),
+        for (final e in ev) parseFecha(e.fecha),
+      ]);
+      final planificadaValida = planificadaPendiente == null || ultimoEvento == null || !planificadaPendiente.isBefore(ultimoEvento)
+          ? planificadaPendiente
+          : ultimoEvento;
+      final fecha = planificadaValida ?? base?.add(Duration(days: diasReinspeccion)) ?? hoy;
       if (!faltaTrasTratamiento && fecha.isAfter(hoy)) continue; // la siguiente aún no vence
       reinspecciones.add(ItemPendiente(
           tipo: TipoPendiente.reinspeccion, afectacion: a, labor: labor, fecha: fecha, fechaSugerida: planificadaPendiente == null));
@@ -96,6 +105,14 @@ List<ItemPendiente> construirPendientes(
   });
   reinspecciones.sort((x, y) => x.fecha!.compareTo(y.fecha!));
   return [...porTratar, ...reinspecciones];
+}
+
+DateTime? _masReciente(Iterable<DateTime?> fechas) {
+  DateTime? m;
+  for (final f in fechas) {
+    if (f != null && (m == null || f.isAfter(m))) m = f;
+  }
+  return m;
 }
 
 DateTime _dia(DateTime f) => DateTime.utc(f.year, f.month, f.day);

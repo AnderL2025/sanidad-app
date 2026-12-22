@@ -514,12 +514,13 @@ void main() {
       expect(find.byType(RegistrarTratamientoScreen), findsOneWidget);
     });
 
-    testWidgets('DEF-23: sin labor de tratamiento asignada lo explica', (t) async {
+    testWidgets('DEF-23: sin labor de tratamiento asignada no ofrece el botón y lo explica una vez', (t) async {
+      // Segunda vuelta (22/12): antes el botón salía y al tocarlo avisaba que no había labor. Ahora no se muestra.
       final s = Servidor()..sinLaborDeTratamiento = true;
       await abrir(t, s, () => TareaInspeccionScreen(tarea: tareaInspeccion()));
-      await tocar(t, find.text('Registrar tratamiento'));
-      expect(find.byType(RegistrarTratamientoScreen), findsNothing);
-      expect(find.textContaining('no tienes asignada una labor de tratamiento'), findsOneWidget);
+      expect(find.text('Registrar tratamiento'), findsNothing);
+      expect(find.text('Fue falsa alarma'), findsOneWidget);
+      expect(find.textContaining('No tiene una asignada todavía: aquí solo puedes cerrarla si resultó falsa alarma.'), findsOneWidget);
     });
 
     testWidgets('DEF-23: una afectación por tratar no impide finalizar la inspección', (t) async {

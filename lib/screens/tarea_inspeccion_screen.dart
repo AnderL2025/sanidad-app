@@ -16,6 +16,7 @@ import '../services/erp_service.dart';
 import '../services/fotos_evidencia.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/conteo_labor.dart';
 import '../widgets/dialogo_eliminar.dart';
 import '../widgets/error_reintentar.dart';
 import '../widgets/seccion_fotos.dart';
@@ -26,7 +27,8 @@ import 'registrar_seguimiento_screen.dart';
 import 'registrar_tratamiento_screen.dart';
 
 class _Datos {
-  _Datos(this.lote, this.plantas, this.afectaciones, this.detectadas, this.pendientes, this.hallazgosEnCola, this.fotosFaltan, this.faltantesErp, this.fotosLoteEnCola);
+  _Datos(this.lote, this.plantas, this.afectaciones, this.detectadas, this.pendientes, this.hallazgosEnCola, this.fotosFaltan, this.faltantesErp, this.fotosLoteEnCola,
+      this.labores);
   final Lote lote;
   final List<Planta> plantas; // las de la tarea, o todas las del lote
   final List<AfectacionEnfermedad> afectaciones; // a reinspeccionar en esta tarea
@@ -36,6 +38,7 @@ class _Datos {
   final int fotosFaltan; // DEF-19: fotos que pide el ERP para cerrar, sin contar las que esperan en el teléfono
   final int? faltantesErp; // `fotos_faltantes` recién pedido al ERP (null = sin respuesta)
   final int fotosLoteEnCola; // DEF-22: fotos del lote de esta labor que esperan en el teléfono
+  final List<TareaSanidad> labores; // las asignadas al usuario: dicen si una afectación se puede tratar ya
   final bool deCopiaLocal = enLecturaSoloLocal; // LENT-01: aún no llega lo del servidor; no se finaliza con esto
 }
 
@@ -68,6 +71,11 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
       _sanidad.afectacionesDelLote(_t.loteId),
       _sanidad.obtenerPendientes(),
       _erp.fotosFaltantes(_t.id),
+      // Las labores son un complemento: sin ellas la labor se muestra igual, solo sin «Registrar tratamiento».
+      _erp.laboresVigentes(_sanidad).catchError((Object e) {
+        if (e is SinCopiaLocal) throw e;
+        return const <TareaSanidad>[];
+      }),
     ]);
     final lote = (r[0] as List<Lote>).where((l) => l.id == _t.loteId).firstOrNull;
     if (lote == null) throw ApiException('El lote de esta labor no está disponible.');
@@ -80,7 +88,7 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
     final fotosFaltan = fotosQueFaltanParaCerrar(faltantesErp: faltantesErp, enCola: await FotosEvidencia.instance.porSubirDeLabor(_t.id));
     final fotosLote = (await FotosEvidencia.instance.enTelefono(eventoLocalId: eventoLocalDeLabor(_t.id))).where((f) => !f.rechazada).length;
     return _Datos(lote, plantas, afectacionesDeTarea(_t, delLote), delLote.where((a) => a.tareaId == _t.id && a.idLocal == null).length, pendientes, hallazgos,
-        fotosFaltan, faltantesErp, fotosLote);
+        fotosFaltan, faltantesErp, fotosLote, r[5] as List<TareaSanidad>);
   }
 
   /// Eventos de esta labor: hallazgos y reinspecciones, enviados o en la cola.
@@ -146,9 +154,8 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
       if (mounted) setState(() => _error = textoErrorLabores(e));
       return;
     }
-    final labor = labores
-        .where((t) => t.esTratamiento && t.loteId == a.loteId && (t.todoElLote || t.plantas.any((p) => p.id == a.plantaId)))
-        .firstOrNull;
+    // Se vuelve a pedir al tocar: la labor pudo cerrarse o reasignarse desde que se abrió la pantalla.
+    final labor = laborDeTratamientoPara(labores, a);
     if (!mounted) return;
     if (labor == null) {
       await showDialog<void>(
@@ -200,7 +207,8 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
                   tareaId: _t.id,
                   enCola: _reinspeccionGuardada(d, a),
                   onReinspeccionar: () => _reinspeccionar(a),
-                  onTratar: () => _tratar(a),
+                  // Solo si hay una labor de tratamiento que alcance a esa planta: el botón hace lo que dice.
+                  onTratar: laborDeTratamientoPara(d.labores, a) == null ? null : () => _tratar(a),
                 ),
               ),
           ]),
@@ -212,13 +220,25 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
         grupo(
           'Por tratar',
           porTratar,
-          // MEJ-07: antes los dos botones salían juntos y «Registrar tratamiento» se bloqueaba recién al
-          // tocarlo. El motivo se explica aquí, una vez, antes de que el usuario lo intente.
-          nota: 'Todavía no tienen tratamiento. El tratamiento se registra en su labor de tratamiento: «Registrar tratamiento» te lleva a ella. '
-              'En esta labor solo puedes cerrarlas si resultaron falsa alarma.',
+          // MEJ-07: el porqué se explica aquí, una vez, antes de que el usuario lo intente.
+          nota: _notaPorTratar(porTratar.where((a) => laborDeTratamientoPara(d.labores, a) == null).length, porTratar.length),
         ),
       if (yaRevisadas.isNotEmpty) grupo('Ya revisadas', yaRevisadas),
     ];
+  }
+
+  /// Por qué en «Por tratar» solo se puede cerrar como falsa alarma, y cuándo hay a dónde ir a tratarlas.
+  static String _notaPorTratar(int sinLabor, int total) {
+    final una = total == 1;
+    final base = '${una ? 'Todavía no tiene' : 'Todavía no tienen'} tratamiento, y el tratamiento se registra en una labor de tratamiento, no en esta.';
+    if (sinLabor == 0) return '$base «Registrar tratamiento» te lleva a ella.';
+    if (sinLabor == total) {
+      return una
+          ? '$base No tiene una asignada todavía: aquí solo puedes cerrarla si resultó falsa alarma.'
+          : '$base Ninguna tiene una asignada todavía: aquí solo puedes cerrarlas si resultaron falsa alarma.';
+    }
+    return '$base «Registrar tratamiento» te lleva a ella; las que no lo muestran aún no tienen una asignada '
+        'y aquí solo se pueden cerrar si resultaron falsa alarma.';
   }
 
   /// La reinspección guardada en el teléfono para esta afectación, esté esperando turno o rechazada.
@@ -424,7 +444,8 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
           ),
         // MEJ-08: antes de finalizar se dice qué queda por revisar, sin cambiar la regla para finalizar:
         // la labor se puede cerrar igual, pero el usuario ya sabe qué deja sin hacer.
-        if (d.afectaciones.where((a) => _sinReinspeccionar(d, a)).length case final faltan when faltan > 0)
+        // Misma cuenta que la tarjeta de la labor en Labores fitosanitarias.
+        if (pendientesDeLabor(_t, d.afectaciones, d.pendientes).porReinspeccionar case final faltan when faltan > 0)
           Padding(
             padding: const EdgeInsets.only(top: 16),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -454,8 +475,8 @@ class _TarjetaAfectacion extends StatelessWidget {
   final int tareaId;
   final RegistroPendiente? enCola;
   final VoidCallback onReinspeccionar;
-  final VoidCallback onTratar;
-  const _TarjetaAfectacion({required this.afectacion, required this.tareaId, required this.enCola, required this.onReinspeccionar, required this.onTratar});
+  final VoidCallback? onTratar; // null = no hay labor de tratamiento para esta planta: no se ofrece
+  const _TarjetaAfectacion({required this.afectacion, required this.tareaId, required this.enCola, required this.onReinspeccionar, this.onTratar});
 
   @override
   Widget build(BuildContext context) {
@@ -501,7 +522,7 @@ class _TarjetaAfectacion extends StatelessWidget {
         else if (a.porTratar) ...[
           // DEF-23: lo que sigue es tratarla; la reinspección solo puede cerrarla como falsa alarma.
           // MEJ-07: el porqué va una vez en la nota del grupo «Por tratar», no repetido en cada tarjeta.
-          OutlinedButton(onPressed: onTratar, child: const Text('Registrar tratamiento')),
+          if (onTratar != null) OutlinedButton(onPressed: onTratar, child: const Text('Registrar tratamiento')),
           TextButton(onPressed: onReinspeccionar, child: const Text('Fue falsa alarma')),
         ] else
           OutlinedButton(onPressed: onReinspeccionar, child: const Text('Registrar reinspección')),

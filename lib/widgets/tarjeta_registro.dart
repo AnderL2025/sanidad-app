@@ -102,6 +102,7 @@ class TarjetaRegistro extends StatelessWidget {
   final bool mostrarLote;
   final bool mostrarPlanta;
   final bool mostrarTitulo; // false: no repite el nombre de la enfermedad (ya está en la cabecera)
+  final bool mostrarEventos; // false: sin la cronología de tratamientos y reinspecciones (ya la da la línea de vida)
   final VoidCallback? onTapPlanta;
   const TarjetaRegistro({
     super.key,
@@ -109,6 +110,7 @@ class TarjetaRegistro extends StatelessWidget {
     this.mostrarLote = false,
     this.mostrarPlanta = true,
     this.mostrarTitulo = true,
+    this.mostrarEventos = true,
     this.onTapPlanta,
   });
 
@@ -185,7 +187,7 @@ class TarjetaRegistro extends StatelessWidget {
                     ),
                   ),
                 ],
-                LineaEventos(eventos: i.eventos),
+                if (mostrarEventos) LineaEventos(eventos: i.eventos),
                 if (!i.pendiente && i.afectacionId != null)
                   Semantics(
                     button: true,
