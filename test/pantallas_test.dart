@@ -216,7 +216,9 @@ void main() {
       await abrir(t, s, () => const PendientesScreen());
       expect(find.text('Por tratar · 2'), findsOneWidget);
       expect(find.text('Registrar tratamiento'), findsOneWidget); // la tarea 56 cubre la planta 16
-      expect(find.text('Sin labor asignada: el docente debe planificarla.'), findsOneWidget);
+      // MEJ-04: el aviso ya no va en cada tarjeta sino una vez al pie del grupo, con cuántas les falta.
+      expect(find.text('Sin labor asignada: el docente debe planificarla.'), findsNothing);
+      expect(find.text('1 sin labor de tratamiento asignada todavía: el docente debe planificarla.'), findsOneWidget);
     });
 
     testWidgets('sin el sistema de tareas la lista igual se muestra', (t) async {

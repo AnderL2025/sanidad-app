@@ -44,11 +44,7 @@ class _Datos {
 class TareaInspeccionScreen extends StatefulWidget {
   final TareaSanidad tarea;
 
-  /// Afectación que se venía a atender, cuando se llega desde Pendientes: se muestra la primera de la lista.
-  /// La labor se cierra entera, así que se siguen mostrando todas, pero sin obligar a buscarla entre ellas.
-  final int? afectacionDestacada;
-
-  const TareaInspeccionScreen({super.key, required this.tarea, this.afectacionDestacada});
+  const TareaInspeccionScreen({super.key, required this.tarea});
 
   @override
   State<TareaInspeccionScreen> createState() => _TareaInspeccionScreenState();
@@ -180,9 +176,10 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
   ///     tratamiento), pero sí se puede cerrar una que resultó falsa alarma.
   ///  3. Ya revisadas en esta labor: quedan a la vista como constancia, sin botones.
   List<Widget> _grupos(_Datos d) {
-    final xs = _ordenParaMostrar(d.afectaciones);
+    final xs = d.afectaciones;
     final porReinspeccionar = xs.where((a) => _sinReinspeccionar(d, a)).toList();
-    final porTratar = xs.where((a) => a.activa && a.porTratar && _reinspeccionGuardada(d, a) == null && a.eventoDeTarea(_t.id, tipo: 'SEGUIMIENTO') == null).toList();
+    // Una falsa alarma rechazada por el servidor no la cerró: sigue por tratar, con su aviso de error (DEF-28).
+    final porTratar = xs.where((a) => a.activa && a.porTratar && !_reinspeccionEnCola(d, a) && a.eventoDeTarea(_t.id, tipo: 'SEGUIMIENTO') == null).toList();
     final yaRevisadas = xs.where((a) => !porReinspeccionar.contains(a) && !porTratar.contains(a)).toList();
 
     Widget grupo(String titulo, List<AfectacionEnfermedad> items, {String? nota}) => Padding(
@@ -217,18 +214,11 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
           porTratar,
           // MEJ-07: antes los dos botones salían juntos y «Registrar tratamiento» se bloqueaba recién al
           // tocarlo. El motivo se explica aquí, una vez, antes de que el usuario lo intente.
-          nota: 'El tratamiento se registra en una labor de tratamiento, no en esta. Aquí solo puedes cerrarlas si resultaron falsa alarma.',
+          nota: 'Todavía no tienen tratamiento. El tratamiento se registra en su labor de tratamiento: «Registrar tratamiento» te lleva a ella. '
+              'En esta labor solo puedes cerrarlas si resultaron falsa alarma.',
         ),
       if (yaRevisadas.isNotEmpty) grupo('Ya revisadas', yaRevisadas),
     ];
-  }
-
-  /// Al llegar desde Pendientes, la afectación que se tocó va primero: es la que el usuario venía a atender.
-  List<AfectacionEnfermedad> _ordenParaMostrar(List<AfectacionEnfermedad> xs) {
-    final id = widget.afectacionDestacada;
-    if (id == null) return xs;
-    final i = xs.indexWhere((a) => a.registroId == id);
-    return i <= 0 ? xs : [xs[i], ...xs.sublist(0, i), ...xs.sublist(i + 1)];
   }
 
   /// La reinspección guardada en el teléfono para esta afectación, esté esperando turno o rechazada.
@@ -383,13 +373,13 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
         // muestran.
         if (d.afectaciones.isNotEmpty)
           SeccionInfo(
-            titulo: 'Afectaciones del lote · ${d.afectaciones.length}',
+            titulo: '${_t.todoElLote ? 'Afectaciones del lote' : 'Afectaciones de esta labor'} · ${d.afectaciones.length}',
             icono: Icons.track_changes,
             hijo: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Text(
-                  _t.todoElLote ? 'Labor de todo el lote: revisa las activas antes de finalizar.' : 'Revisa cada una antes de finalizar.',
+                  _t.todoElLote ? 'Labor de todo el lote: reinspecciona las activas antes de finalizar.' : 'Reinspecciona cada una antes de finalizar.',
                   style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                 ),
               ),
@@ -510,8 +500,7 @@ class _TarjetaAfectacion extends StatelessWidget {
           ])
         else if (a.porTratar) ...[
           // DEF-23: lo que sigue es tratarla; la reinspección solo puede cerrarla como falsa alarma.
-          Text('Por tratar: todavía no tiene tratamiento.', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: EstadoSanidad.porTratar.color)),
-          const SizedBox(height: 8),
+          // MEJ-07: el porqué va una vez en la nota del grupo «Por tratar», no repetido en cada tarjeta.
           OutlinedButton(onPressed: onTratar, child: const Text('Registrar tratamiento')),
           TextButton(onPressed: onReinspeccionar, child: const Text('Fue falsa alarma')),
         ] else

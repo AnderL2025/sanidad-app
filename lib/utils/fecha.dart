@@ -90,19 +90,31 @@ String edadDesde(String? iso) {
 
 /// Cuánto duró un tramo, en palabras: «12 días», «1 mes 3 días», «1 año 2 meses».
 /// Se usa en la línea de vida de la planta para contar los periodos sanos.
+///
+/// Cuenta días de calendario (la hora no importa). Hasta 30 días se dicen en días; desde ahí, en meses de
+/// calendario y los días que sobran; desde un año, en años y meses (los días ya no aportan).
 String duracionEntre(DateTime desde, DateTime hasta) {
-  final dias = hasta.difference(desde).inDays;
+  final a = DateTime.utc(desde.year, desde.month, desde.day);
+  final b = DateTime.utc(hasta.year, hasta.month, hasta.day);
+  final dias = b.difference(a).inDays;
   if (dias <= 0) return 'el mismo día';
-  if (dias < 31) return '$dias ${dias == 1 ? 'día' : 'días'}';
-  var meses = (hasta.year - desde.year) * 12 + hasta.month - desde.month;
-  if (hasta.day < desde.day) meses--;
+  String enDias(int n) => '$n ${n == 1 ? 'día' : 'días'}';
+  if (dias <= 30) return enDias(dias);
+  var meses = (b.year - a.year) * 12 + b.month - a.month;
+  if (b.day < a.day) meses--;
+  // Días que sobran después de sumar los meses enteros (el día se ajusta al último del mes si no existe).
+  final y = a.year + (a.month - 1 + meses) ~/ 12;
+  final mes = (a.month - 1 + meses) % 12 + 1;
+  final ultimoDia = DateTime.utc(y, mes + 1, 0).day;
+  final resto = b.difference(DateTime.utc(y, mes, a.day > ultimoDia ? ultimoDia : a.day)).inDays;
   final anios = meses ~/ 12;
   final m = meses % 12;
   final partes = <String>[
     if (anios > 0) '$anios ${anios == 1 ? 'año' : 'años'}',
     if (m > 0) '$m ${m == 1 ? 'mes' : 'meses'}',
+    if (anios == 0 && resto > 0) enDias(resto),
   ];
-  return partes.isEmpty ? '$dias días' : partes.join(' ');
+  return partes.isEmpty ? enDias(dias) : partes.join(' ');
 }
 
 /// Días enteros desde la fecha hasta hoy (0 si es hoy o futura).

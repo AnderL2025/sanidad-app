@@ -97,3 +97,25 @@ List<ItemPendiente> construirPendientes(
   reinspecciones.sort((x, y) => x.fecha!.compareTo(y.fecha!));
   return [...porTratar, ...reinspecciones];
 }
+
+DateTime _dia(DateTime f) => DateTime.utc(f.year, f.month, f.day);
+
+/// Días de atraso de una reinspección (0 si toca hoy o más adelante). Se cuentan días de calendario: la fecha
+/// puede traer hora y, comparada con la medianoche de hoy, un atraso de ayer daba 0 días.
+int diasDeAtraso(ItemPendiente i, DateTime hoy) {
+  if (i.fecha == null) return 0;
+  final d = _dia(hoy).difference(_dia(i.fecha!)).inDays;
+  return d < 0 ? 0 : d;
+}
+
+/// MEJ-05: cuándo toca la reinspección, en palabras. Antes decía «Fecha sugerida: 21 dic» y no se entendía si
+/// tocaba ya o no. Lo primero es cuánto se ha pasado; la fecha del docente y la que propone la app se dicen
+/// distinto, para que se sepa de dónde sale.
+String cuandoToca(ItemPendiente i, DateTime hoy) {
+  if (i.fecha == null) return 'Toca hoy'; // sin fecha no se espera: se muestra como lo más inmediato
+  final dias = diasDeAtraso(i, hoy);
+  final fecha = fechaCortaDt(i.fecha!);
+  if (dias > 0) return 'Atrasada ${dias == 1 ? '1 día' : '$dias días'} · desde el $fecha';
+  if (_dia(i.fecha!) == _dia(hoy)) return 'Toca hoy';
+  return i.fechaSugerida ? 'Sugerida por la app para el $fecha' : 'Planificada para el $fecha';
+}

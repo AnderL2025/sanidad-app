@@ -121,6 +121,15 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
     final grupos = agruparPorEnfermedad(d.servidor);
     final ultima = d.servidor.isEmpty ? null : d.servidor.first.fecha;
     final visibles = d.servidor.where((i) => _filtro.cumple(i.tipo, i.fecha)).toList();
+    // MEJ-01: la línea respeta el filtro de la barra superior, igual que antes las tarjetas. El filtro solo
+    // oculta afectaciones: los tramos sanos se cuentan con todas, para no decir «sana» cuando no lo estaba.
+    final nodos = construirLineaDeVida(
+      d.afectaciones,
+      hoyEcuador(),
+      fechaSiembra: widget.planta.fechaSiembra,
+      incluir: (a) => _filtro.cumple(a.tipo, a.fechaDeteccion),
+    );
+    final hayPasos = nodos.any((n) => n.registroId != null);
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
@@ -162,19 +171,20 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
                 style: TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.35),
               ),
               const SizedBox(height: 12),
-              if (visibles.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Center(child: Text('Nada coincide con estos filtros.', style: TextStyle(color: AppColors.textMuted))),
+              // Las anuladas cuentan en el filtro pero no en la línea: si solo quedan esas, tampoco hay nada que ver.
+              if (visibles.isEmpty || !hayPasos)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: Text(
+                      _filtro.tipo == null && _filtro.rango == null ? 'Sus registros fueron anulados.' : 'Nada coincide con estos filtros.',
+                      style: const TextStyle(color: AppColors.textMuted),
+                    ),
+                  ),
                 )
               else
                 LineaDeVida(
-                  nodos: construirLineaDeVida(
-                    // MEJ-01: la línea respeta el filtro de la barra superior, igual que antes las tarjetas.
-                    d.afectaciones.where((a) => _filtro.cumple(a.tipo, a.fechaDeteccion)).toList(),
-                    hoyEcuador(),
-                    fechaSiembra: widget.planta.fechaSiembra,
-                  ),
+                  nodos: nodos,
                   onTocarAfectacion: (id) {
                     final clave = d.servidor.where((i) => i.afectacionId == id).map((i) => i.clave).firstOrNull;
                     final g = grupos.where((x) => x.clave == clave).firstOrNull;

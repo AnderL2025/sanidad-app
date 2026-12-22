@@ -62,7 +62,7 @@ class _Nodo extends StatelessWidget {
     final enVoz = [
       nodo.titulo,
       if (sev != null) 'severidad ${sev.etiqueta.toLowerCase()}',
-      if (nodo.detalle != null) nodo.detalle!,
+      ?nodo.detalle,
       if (fecha != null) 'el $fecha',
       if (nodo.observacion?.trim().isNotEmpty == true) nodo.observacion!.trim(),
     ].join('. ');
@@ -116,7 +116,7 @@ class _Nodo extends StatelessWidget {
                 ]),
                 if (fecha != null || nodo.detalle != null)
                   Text(
-                    [if (fecha != null) fecha, if (nodo.detalle != null) nodo.detalle!].join(' · '),
+                    [?fecha, ?nodo.detalle].join(' · '),
                     style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                   ),
                 if (nodo.observacion?.trim().isNotEmpty == true)
@@ -143,17 +143,29 @@ class _Nodo extends StatelessWidget {
 }
 
 /// Hilo punteado de los tramos sanos.
+///
+/// Se pinta en vez de medirse con LayoutBuilder: el paso va dentro de IntrinsicHeight y LayoutBuilder no
+/// sabe responder a una medida intrínseca (la pantalla fallaba al dibujar el primer tramo sano).
 class _HiloPunteado extends StatelessWidget {
   const _HiloPunteado();
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (_, c) {
-          final n = (c.maxHeight / 7).floor().clamp(1, 60);
-          return Column(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [for (var i = 0; i < n; i++) Container(width: 2, height: 4, color: AppColors.border)],
-          );
-        },
-      );
+  Widget build(BuildContext context) => const CustomPaint(painter: _PintorPunteado(AppColors.border), child: SizedBox(width: 2));
+}
+
+class _PintorPunteado extends CustomPainter {
+  const _PintorPunteado(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()..color = color;
+    final x = (size.width - 2) / 2;
+    for (var y = 0.0; y < size.height; y += 7) {
+      canvas.drawRect(Rect.fromLTWH(x, y, 2, (size.height - y).clamp(0, 4).toDouble()), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PintorPunteado old) => old.color != color;
 }

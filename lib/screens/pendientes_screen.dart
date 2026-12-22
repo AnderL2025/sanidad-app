@@ -116,10 +116,12 @@ class _PendientesScreenState extends State<PendientesScreen> {
     // MEJ-03: el aviso solo aparece si hay reinspecciones que el usuario puede registrar ahora,
     // es decir, con una labor asignada. Si no las tiene, no hay nada que avisar.
     final reinspeccionables = reinspecciones.where((i) => i.labor != null).length;
-    return ListView(
+    // Una columna y no un ListView: el ListView solo construye lo que está cerca de la pantalla, y con muchas
+    // tarjetas por tratar la sección de reinspecciones no existía aún cuando se tocaba el aviso (no hacía nada).
+    return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-      children: [
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Text('Primero lo más urgente.', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
         if (reinspeccionables > 0)
           _AvisoReinspecciones(cantidad: reinspeccionables, onTocar: _irAReinspecciones),
@@ -147,7 +149,7 @@ class _PendientesScreenState extends State<PendientesScreen> {
             color: EstadoSanidad.enSeguimiento.color,
             hijo: _grupo(reinspecciones, 'reinspección'),
           ),
-      ],
+      ]),
     );
   }
 
@@ -232,19 +234,6 @@ class _AvisoReinspecciones extends StatelessWidget {
   }
 }
 
-/// Días de atraso de una reinspección (0 si toca hoy o más adelante).
-int _atraso(ItemPendiente i) => i.fecha == null ? 0 : hoyEcuador().difference(i.fecha!).inDays.clamp(0, 99999);
-
-/// Cuándo toca la reinspección, en palabras. La fecha que planificó el docente y la que propone la app
-/// se dicen distinto, para que se sepa de dónde sale.
-String _cuandoToca(ItemPendiente i) {
-  final dias = _atraso(i);
-  final fecha = fechaCortaDt(i.fecha!);
-  if (dias > 0) return 'Atrasada ${dias == 1 ? '1 día' : '$dias días'} · desde el $fecha';
-  if (i.fecha!.isAtSameMomentAs(hoyEcuador())) return 'Toca hoy';
-  return i.fechaSugerida ? 'Sugerida por la app para el $fecha' : 'Planificada para el $fecha';
-}
-
 class _TarjetaPendiente extends StatelessWidget {
   final ItemPendiente item;
   final VoidCallback onAbrir;
@@ -268,11 +257,11 @@ class _TarjetaPendiente extends StatelessWidget {
           // MEJ-05: antes decía «Fecha sugerida: 21 dic» y no se entendía si tocaba ya o no. Ahora lo
           // primero que se lee es cuánto se ha pasado, y la fecha queda como dato de apoyo.
           Text(
-            tratar ? 'Detectada el ${fechaCorta(a.fechaDeteccion)} (${haceCuanto(a.fechaDeteccion)})' : _cuandoToca(item),
+            tratar ? 'Detectada el ${fechaCorta(a.fechaDeteccion)} (${haceCuanto(a.fechaDeteccion)})' : cuandoToca(item, hoyEcuador()),
             style: TextStyle(
               fontSize: 12.5,
-              color: !tratar && _atraso(item) > 0 ? AppColors.danger : AppColors.textMuted,
-              fontWeight: !tratar && _atraso(item) > 0 ? FontWeight.w700 : FontWeight.w400,
+              color: !tratar && diasDeAtraso(item, hoyEcuador()) > 0 ? AppColors.danger : AppColors.textMuted,
+              fontWeight: !tratar && diasDeAtraso(item, hoyEcuador()) > 0 ? FontWeight.w700 : FontWeight.w400,
             ),
           ),
           // MEJ-04: sin labor la tarjeta es solo informativa; el aviso va una vez al pie del grupo.
