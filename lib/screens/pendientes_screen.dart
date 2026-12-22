@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/estado_sanidad.dart';
+import '../models/registro_pendiente.dart';
 import '../models/severidad.dart';
 import '../models/tarea.dart';
 import '../services/cambios.dart';
@@ -15,8 +16,8 @@ import '../widgets/error_reintentar.dart';
 import '../widgets/botones_barra.dart';
 import '../widgets/seccion_info.dart';
 import '../widgets/vista_carga.dart';
+import 'registrar_seguimiento_screen.dart';
 import 'registrar_tratamiento_screen.dart';
-import 'tarea_inspeccion_screen.dart';
 
 /// "¿Qué falta hacer?": afectaciones por tratar y reinspecciones vencidas, por prioridad.
 /// Lo que ya pasó se consulta en Historial.
@@ -30,6 +31,7 @@ class PendientesScreen extends StatefulWidget {
 class _PendientesScreenState extends State<PendientesScreen> {
   final _sanidad = SanidadService();
   final _erp = ErpService();
+  final _claveReinspecciones = GlobalKey(); // para llevar la vista hasta esa sección desde el aviso
   late CargaLocalPrimero<List<ItemPendiente>> _carga = CargaLocalPrimero(_cargar); // LENT-01
 
   @override
@@ -49,16 +51,23 @@ class _PendientesScreenState extends State<PendientesScreen> {
   }
 
   Future<List<ItemPendiente>> _cargar() async {
-    // LENT-01: las dos consultas a la vez (antes, una detrás de otra).
+    // LENT-01: las consultas a la vez (antes, una detrás de otra).
     // Las labores son un complemento: sin ellas la lista igual se muestra.
+    // DEF-29: la cola del teléfono entra en la carga para no volver a pedir lo que ya se registró sin conexión.
     final r = await Future.wait<dynamic>([
       _sanidad.afectacionesActivas(),
       _erp.laboresVigentes(_sanidad).catchError((Object e) {
         if (e is SinCopiaLocal) throw e; // en el paso local no se dice «sin labor» por no tenerlas guardadas
         return const <TareaSanidad>[];
       }),
+      _sanidad.obtenerPendientes().catchError((Object _) => const <RegistroPendiente>[]),
     ]);
-    return construirPendientes(r[0] as List<AfectacionEnfermedad>, r[1] as List<TareaSanidad>, hoyEcuador());
+    return construirPendientes(
+      r[0] as List<AfectacionEnfermedad>,
+      r[1] as List<TareaSanidad>,
+      hoyEcuador(),
+      enCola: r[2] as List<RegistroPendiente>,
+    );
   }
 
   Future<void> _recargar() async {
@@ -66,19 +75,27 @@ class _PendientesScreenState extends State<PendientesScreen> {
     await _carga.listo;
   }
 
+  /// MEJ-02: el botón abre lo que dice. Antes, «Registrar reinspección» abría la labor entera del lote
+  /// con todas sus afectaciones (tratadas, revisadas y pendientes) y había que buscar la planta entre
+  /// ellas. Ahora va directo al formulario de esa afectación; la labor sigue abierta y se finaliza desde
+  /// Labores fitosanitarias, que es donde se cierra.
   Future<void> _abrir(ItemPendiente i) async {
     final labor = i.labor!;
     await Navigator.push(
       context,
-      // La labor se cierra entera, así que se abre completa; pero la afectación que se tocó va primero,
-      // para no tener que buscarla entre las demás de la labor.
       MaterialPageRoute(
         builder: (_) => labor.esTratamiento
             ? RegistrarTratamientoScreen(tarea: labor)
-            : TareaInspeccionScreen(tarea: labor, afectacionDestacada: i.afectacion.registroId),
+            : RegistrarSeguimientoScreen(afectacion: i.afectacion, tarea: labor),
       ),
     );
     if (mounted) _recargar();
+  }
+
+  /// Lleva el listado hasta las reinspecciones cuando se toca el aviso de arriba.
+  void _irAReinspecciones() {
+    final ctx = _claveReinspecciones.currentContext;
+    if (ctx != null) Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 320), curve: Curves.easeOut, alignment: 0.08);
   }
 
   @override
@@ -96,11 +113,16 @@ class _PendientesScreenState extends State<PendientesScreen> {
   Widget _contenido(List<ItemPendiente> items) {
     final porTratar = items.where((i) => i.tipo == TipoPendiente.porTratar).toList();
     final reinspecciones = items.where((i) => i.tipo == TipoPendiente.reinspeccion).toList();
+    // MEJ-03: el aviso solo aparece si hay reinspecciones que el usuario puede registrar ahora,
+    // es decir, con una labor asignada. Si no las tiene, no hay nada que avisar.
+    final reinspeccionables = reinspecciones.where((i) => i.labor != null).length;
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
       children: [
         const Text('Primero lo más urgente.', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+        if (reinspeccionables > 0)
+          _AvisoReinspecciones(cantidad: reinspeccionables, onTocar: _irAReinspecciones),
         if (items.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 48),
@@ -115,18 +137,112 @@ class _PendientesScreenState extends State<PendientesScreen> {
             titulo: 'Por tratar · ${porTratar.length}',
             icono: EstadoSanidad.porTratar.icono,
             color: EstadoSanidad.porTratar.color, // COLOR-01: los mismos colores del estado en toda la app
-            hijo: Column(children: [for (final i in porTratar) _TarjetaPendiente(item: i, onAbrir: () => _abrir(i))]),
+            hijo: _grupo(porTratar, 'tratamiento'),
           ),
         if (reinspecciones.isNotEmpty)
           SeccionInfo(
+            key: _claveReinspecciones,
             titulo: 'Reinspecciones pendientes · ${reinspecciones.length}',
             icono: EstadoSanidad.enSeguimiento.icono,
             color: EstadoSanidad.enSeguimiento.color,
-            hijo: Column(children: [for (final i in reinspecciones) _TarjetaPendiente(item: i, onAbrir: () => _abrir(i))]),
+            hijo: _grupo(reinspecciones, 'reinspección'),
           ),
       ],
     );
   }
+
+  /// MEJ-04: «Sin labor asignada: el docente debe planificarla» se repetía en cada tarjeta y llenaba la
+  /// pantalla del mismo aviso. Ahora las tarjetas quedan limpias y el aviso sale una vez por grupo,
+  /// diciendo a cuántas les falta.
+  Widget _grupo(List<ItemPendiente> items, String queLabor) {
+    final sinLabor = items.where((i) => i.labor == null).length;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final i in items) _TarjetaPendiente(item: i, onAbrir: () => _abrir(i)),
+      if (sinLabor > 0)
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.info_outline, size: 16, color: AppColors.textMuted),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                sinLabor == items.length
+                    ? 'Ninguna tiene labor de $queLabor asignada todavía: el docente debe planificarla.'
+                    : '$sinLabor sin labor de $queLabor asignada todavía: el docente debe planificarla.',
+                style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted, height: 1.3),
+              ),
+            ),
+          ]),
+        ),
+    ]);
+  }
+}
+
+/// MEJ-03: aviso de que hay reinspecciones esperando. Entra con un movimiento corto y suave, una sola
+/// vez, y lleva a su sección al tocarlo. Si el teléfono tiene activado «reducir movimiento», aparece
+/// sin animación: el aviso no debe estorbar a quien lo pidió así.
+class _AvisoReinspecciones extends StatelessWidget {
+  const _AvisoReinspecciones({required this.cantidad, required this.onTocar});
+
+  final int cantidad;
+  final VoidCallback onTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final texto = cantidad == 1 ? 'Tienes 1 reinspección por hacer' : 'Tienes $cantidad reinspecciones por hacer';
+    final sinMovimiento = MediaQuery.disableAnimationsOf(context);
+    final aviso = Semantics(
+      button: true,
+      label: '$texto. Toca para verlas.',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Material(
+          color: EstadoSanidad.enSeguimiento.fondo,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: onTocar,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              child: Row(children: [
+                Icon(EstadoSanidad.enSeguimiento.icono, size: 20, color: EstadoSanidad.enSeguimiento.color),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(texto, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: EstadoSanidad.enSeguimiento.color)),
+                ),
+                Icon(Icons.arrow_downward, size: 18, color: EstadoSanidad.enSeguimiento.color),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (sinMovimiento) return aviso;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+      builder: (_, t, hijo) => Opacity(
+        opacity: t.clamp(0, 1),
+        child: Transform.translate(offset: Offset(0, (1 - t) * -8), child: hijo),
+      ),
+      child: aviso,
+    );
+  }
+}
+
+/// Días de atraso de una reinspección (0 si toca hoy o más adelante).
+int _atraso(ItemPendiente i) => i.fecha == null ? 0 : hoyEcuador().difference(i.fecha!).inDays.clamp(0, 99999);
+
+/// Cuándo toca la reinspección, en palabras. La fecha que planificó el docente y la que propone la app
+/// se dicen distinto, para que se sepa de dónde sale.
+String _cuandoToca(ItemPendiente i) {
+  final dias = _atraso(i);
+  final fecha = fechaCortaDt(i.fecha!);
+  if (dias > 0) return 'Atrasada ${dias == 1 ? '1 día' : '$dias días'} · desde el $fecha';
+  if (i.fecha!.isAtSameMomentAs(hoyEcuador())) return 'Toca hoy';
+  return i.fechaSugerida ? 'Sugerida por la app para el $fecha' : 'Planificada para el $fecha';
 }
 
 class _TarjetaPendiente extends StatelessWidget {
@@ -149,17 +265,21 @@ class _TarjetaPendiente extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text('${a.enfermedad ?? a.tipo.titulo}${sev == null ? '' : ' · Severidad ${sev.etiqueta.toLowerCase()}'}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+          // MEJ-05: antes decía «Fecha sugerida: 21 dic» y no se entendía si tocaba ya o no. Ahora lo
+          // primero que se lee es cuánto se ha pasado, y la fecha queda como dato de apoyo.
           Text(
-            tratar
-                ? 'Detectada el ${fechaCorta(a.fechaDeteccion)} (${haceCuanto(a.fechaDeteccion)})'
-                : '${item.fechaSugerida ? 'Fecha sugerida' : 'Reinspección'}: ${fechaCortaDt(item.fecha!)}',
-            style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+            tratar ? 'Detectada el ${fechaCorta(a.fechaDeteccion)} (${haceCuanto(a.fechaDeteccion)})' : _cuandoToca(item),
+            style: TextStyle(
+              fontSize: 12.5,
+              color: !tratar && _atraso(item) > 0 ? AppColors.danger : AppColors.textMuted,
+              fontWeight: !tratar && _atraso(item) > 0 ? FontWeight.w700 : FontWeight.w400,
+            ),
           ),
-          const SizedBox(height: 8),
-          if (item.labor != null)
-            OutlinedButton(onPressed: onAbrir, child: Text(tratar ? 'Registrar tratamiento' : 'Registrar reinspección'))
-          else
-            const Text('Sin labor asignada: el docente debe planificarla.', style: TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
+          // MEJ-04: sin labor la tarjeta es solo informativa; el aviso va una vez al pie del grupo.
+          if (item.labor != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton(onPressed: onAbrir, child: Text(tratar ? 'Registrar tratamiento' : 'Registrar reinspección')),
+          ],
         ]),
       ),
     );

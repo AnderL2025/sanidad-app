@@ -1,0 +1,159 @@
+import 'package:material_ui/material_ui.dart';
+import '../models/severidad.dart';
+import '../theme/app_theme.dart';
+import '../utils/fecha.dart';
+import '../utils/linea_de_vida.dart';
+
+/// MEJ-01: la historia de la planta como una línea de tiempo que se lee de arriba abajo:
+/// cuándo enfermó, con qué se trató, cuándo se recuperó y cuánto estuvo sana.
+/// Los tramos sanos van en gris y con la línea punteada, para que se distingan de un vistazo.
+class LineaDeVida extends StatelessWidget {
+  const LineaDeVida({super.key, required this.nodos, this.onTocarAfectacion});
+
+  final List<NodoVida> nodos;
+  final void Function(int registroId)? onTocarAfectacion;
+
+  @override
+  Widget build(BuildContext context) {
+    if (nodos.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < nodos.length; i++)
+          _Nodo(
+            nodo: nodos[i],
+            primero: i == 0,
+            ultimo: i == nodos.length - 1,
+            onTocar: onTocarAfectacion == null || nodos[i].registroId == null
+                ? null
+                : () => onTocarAfectacion!(nodos[i].registroId!),
+          ),
+      ],
+    );
+  }
+}
+
+/// Color e ícono de cada paso. Se mantienen los del resto de la app: rojo para lo que está
+/// afectado, ámbar para lo que sigue en seguimiento y verde para lo sano o recuperado.
+({Color color, Color fondo, IconData icono}) _estilo(TipoNodo t) => switch (t) {
+      TipoNodo.siembra => (color: AppColors.primaryLight, fondo: AppColors.primarySoft, icono: Icons.spa_outlined),
+      TipoNodo.sana => (color: AppColors.secondaryDark, fondo: AppColors.primarySoft, icono: Icons.verified_outlined),
+      TipoNodo.deteccion => (color: AppColors.danger, fondo: AppColors.dangerSoft, icono: Icons.warning_amber_rounded),
+      TipoNodo.tratamiento => (color: AppColors.primaryLight, fondo: AppColors.primarySoft, icono: Icons.science_outlined),
+      TipoNodo.reinspeccion => (color: const Color(0xFF92400E), fondo: const Color(0xFFFEF3C7), icono: Icons.track_changes),
+      TipoNodo.recuperada => (color: AppColors.secondaryDark, fondo: AppColors.primarySoft, icono: Icons.task_alt),
+      TipoNodo.enCurso => (color: const Color(0xFF92400E), fondo: const Color(0xFFFEF3C7), icono: Icons.hourglass_bottom),
+    };
+
+class _Nodo extends StatelessWidget {
+  const _Nodo({required this.nodo, required this.primero, required this.ultimo, this.onTocar});
+
+  final NodoVida nodo;
+  final bool primero;
+  final bool ultimo;
+  final VoidCallback? onTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = _estilo(nodo.tipo);
+    final sev = Severidad.deClave(nodo.severidad);
+    final fecha = nodo.fecha == null ? null : fechaCortaDt(nodo.fecha!);
+    // Un solo texto para el lector de pantalla: evita que lea el ícono, la fecha y el título sueltos.
+    final enVoz = [
+      nodo.titulo,
+      if (sev != null) 'severidad ${sev.etiqueta.toLowerCase()}',
+      if (nodo.detalle != null) nodo.detalle!,
+      if (fecha != null) 'el $fecha',
+      if (nodo.observacion?.trim().isNotEmpty == true) nodo.observacion!.trim(),
+    ].join('. ');
+
+    final cuerpo = Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // Columna de la línea: el punto del paso y el hilo que lo une con el siguiente.
+          SizedBox(
+            width: 34,
+            child: Column(children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(color: e.fondo, shape: BoxShape.circle, border: Border.all(color: e.color.withValues(alpha: 0.35))),
+                child: Icon(e.icono, size: 16, color: e.color),
+              ),
+              if (!ultimo)
+                Expanded(
+                  child: nodo.tipo == TipoNodo.sana
+                      ? const _HiloPunteado()
+                      : Container(width: 2, color: AppColors.border),
+                ),
+            ]),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(top: 4, bottom: ultimo ? 0 : 14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: Text(
+                      nodo.titulo,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: nodo.tipo == TipoNodo.sana ? FontWeight.w600 : FontWeight.w800,
+                        color: nodo.tipo == TipoNodo.sana ? AppColors.textMuted : e.color,
+                      ),
+                    ),
+                  ),
+                  if (sev != null) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(color: e.fondo, borderRadius: BorderRadius.circular(999)),
+                      child: Text(sev.etiqueta, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: e.color)),
+                    ),
+                  ],
+                ]),
+                if (fecha != null || nodo.detalle != null)
+                  Text(
+                    [if (fecha != null) fecha, if (nodo.detalle != null) nodo.detalle!].join(' · '),
+                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  ),
+                if (nodo.observacion?.trim().isNotEmpty == true)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(nodo.observacion!.trim(), style: const TextStyle(fontSize: 12.5, height: 1.3)),
+                  ),
+              ]),
+            ),
+          ),
+        ]),
+      ),
+    );
+
+    return Semantics(
+      label: enVoz,
+      button: onTocar != null,
+      excludeSemantics: true,
+      child: onTocar == null
+          ? cuerpo
+          : InkWell(borderRadius: BorderRadius.circular(12), onTap: onTocar, child: cuerpo),
+    );
+  }
+}
+
+/// Hilo punteado de los tramos sanos.
+class _HiloPunteado extends StatelessWidget {
+  const _HiloPunteado();
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (_, c) {
+          final n = (c.maxHeight / 7).floor().clamp(1, 60);
+          return Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [for (var i = 0; i < n; i++) Container(width: 2, height: 4, color: AppColors.border)],
+          );
+        },
+      );
+}

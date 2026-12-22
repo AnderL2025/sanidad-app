@@ -14,6 +14,8 @@ import '../widgets/error_reintentar.dart';
 import '../widgets/vista_carga.dart';
 import '../utils/agrupar_enfermedades.dart';
 import '../utils/fecha.dart';
+import '../utils/linea_de_vida.dart';
+import '../widgets/linea_de_vida.dart';
 import '../widgets/botones_barra.dart';
 import '../widgets/filtros_historial.dart';
 import '../widgets/seccion_info.dart';
@@ -35,9 +37,10 @@ class PlantaDetalleScreen extends StatefulWidget {
 }
 
 class _Datos {
-  _Datos(this.servidor, this.pendientes);
+  _Datos(this.servidor, this.pendientes, this.afectaciones);
   final List<ItemHistorial> servidor; // del más reciente al más antiguo
   final List<ItemHistorial> pendientes;
+  final List<AfectacionEnfermedad> afectaciones; // tal como llegan: las necesita la línea de vida
 }
 
 class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
@@ -56,8 +59,9 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
         .where((p) => p.esDeteccion && p.plantaId == widget.planta.id)
         .map(ItemHistorial.dePendiente)
         .toList();
-    final srv = r[0].cast<AfectacionEnfermedad>().map(ItemHistorial.deServidor).toList();
-    return _Datos(srv, pend);
+    final afectaciones = r[0].cast<AfectacionEnfermedad>();
+    final srv = afectaciones.map(ItemHistorial.deServidor).toList();
+    return _Datos(srv, pend, afectaciones);
   }
 
   @override
@@ -153,24 +157,29 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
             titulo: 'Historial fitosanitario',
             icono: Icons.history,
             hijo: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Toca una tarjeta para ver su ficha.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-              const SizedBox(height: 10),
+              const Text(
+                'Lo que le ha pasado a esta planta, del primer registro al último. Toca un paso para ver su ficha.',
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.35),
+              ),
+              const SizedBox(height: 12),
               if (visibles.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 20),
                   child: Center(child: Text('Nada coincide con estos filtros.', style: TextStyle(color: AppColors.textMuted))),
-                ),
-              for (final i in visibles)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () {
-                      final g = grupos.where((x) => x.clave == i.clave).firstOrNull;
-                      if (g != null) _abrirEnfermedad(g);
-                    },
-                    child: TarjetaRegistro(item: i, mostrarPlanta: false),
+                )
+              else
+                LineaDeVida(
+                  nodos: construirLineaDeVida(
+                    // MEJ-01: la línea respeta el filtro de la barra superior, igual que antes las tarjetas.
+                    d.afectaciones.where((a) => _filtro.cumple(a.tipo, a.fechaDeteccion)).toList(),
+                    hoyEcuador(),
+                    fechaSiembra: widget.planta.fechaSiembra,
                   ),
+                  onTocarAfectacion: (id) {
+                    final clave = d.servidor.where((i) => i.afectacionId == id).map((i) => i.clave).firstOrNull;
+                    final g = grupos.where((x) => x.clave == clave).firstOrNull;
+                    if (g != null) _abrirEnfermedad(g);
+                  },
                 ),
             ]),
           ),

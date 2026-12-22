@@ -1,5 +1,6 @@
 import '../config/sanidad_config.dart';
 import '../models/afectacion_enfermedad.dart';
+import '../models/registro_pendiente.dart';
 import '../models/tarea.dart';
 import 'fecha.dart';
 
@@ -21,6 +22,19 @@ const _ordenSeveridad = {'SEVERA': 0, 'MODERADA': 1, 'LEVE': 2};
 bool _cubre(TareaSanidad t, AfectacionEnfermedad a) =>
     t.loteId == a.loteId && (t.todoElLote || t.plantas.any((p) => p.id == a.plantaId));
 
+/// ¿Esta afectación ya tiene guardado en el teléfono un evento de este tipo, a la espera de enviarse?
+///
+/// DEF-29: sin conexión, una reinspección registrada se queda en la cola y el servidor todavía no la conoce.
+/// La pantalla de la labor sí la descontaba (decía «Reinspeccionada»), pero Pendientes no miraba la cola y
+/// seguía pidiendo la misma reinspección. Se emparejan igual que en la labor: por el id local de la detección
+/// cuando todavía no llegó al servidor, y por el id de la afectación cuando sí.
+///
+/// DEF-28: una que el servidor rechazó no cuenta como hecha; hay que quitarla en Sincronización y repetirla.
+bool _enCola(List<RegistroPendiente> cola, AfectacionEnfermedad a, OperacionCola op) => cola.any((p) =>
+    p.operacion == op &&
+    !p.conError &&
+    (a.idLocal != null ? p.dependeDe == a.idLocal : p.carga?['afectacion_id'] == a.registroId));
+
 /// Lista priorizada. El estado de cada afectación viene de la vista del servidor: aquí solo se ordena.
 ///
 /// Reinspecciones: solo un SEGUIMIENTO saca una afectación de la lista; finalizar una labor no basta.
@@ -37,11 +51,14 @@ List<ItemPendiente> construirPendientes(
   List<TareaSanidad> labores,
   DateTime hoy, {
   int diasReinspeccion = SanidadConfig.diasReinspeccionSugeridos,
+  List<RegistroPendiente> enCola = const [],
 }) {
   final porTratar = <ItemPendiente>[];
   final reinspecciones = <ItemPendiente>[];
 
   for (final a in afectaciones) {
+    // DEF-29: lo ya registrado en el teléfono no se vuelve a pedir, aunque el servidor todavía no lo sepa.
+    if (_enCola(enCola, a, OperacionCola.seguimiento) || _enCola(enCola, a, OperacionCola.tratamiento)) continue;
     // DEF-23: «por tratar» es no tener tratamiento vigente, no solo estar ABIERTA. Así vuelven a la lista las que un
     // seguimiento sin tratamiento dejó EN_SEGUIMIENTO antes de la corrección del servidor.
     if (a.porTratar) {

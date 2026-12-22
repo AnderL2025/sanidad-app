@@ -174,6 +174,55 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
     if (mounted) _recargar();
   }
 
+  /// MEJ-06: los tres grupos de la labor, en el orden en que hay que atenderlos.
+  ///  1. Por reinspeccionar: ya tienen tratamiento y toca ver cómo siguen. Es el trabajo de esta labor.
+  ///  2. Por tratar: todavía no tienen tratamiento. Aquí no se pueden tratar (eso va en una labor de
+  ///     tratamiento), pero sí se puede cerrar una que resultó falsa alarma.
+  ///  3. Ya revisadas en esta labor: quedan a la vista como constancia, sin botones.
+  List<Widget> _grupos(_Datos d) {
+    final xs = _ordenParaMostrar(d.afectaciones);
+    final porReinspeccionar = xs.where((a) => _sinReinspeccionar(d, a)).toList();
+    final porTratar = xs.where((a) => a.activa && a.porTratar && _reinspeccionGuardada(d, a) == null && a.eventoDeTarea(_t.id, tipo: 'SEGUIMIENTO') == null).toList();
+    final yaRevisadas = xs.where((a) => !porReinspeccionar.contains(a) && !porTratar.contains(a)).toList();
+
+    Widget grupo(String titulo, List<AfectacionEnfermedad> items, {String? nota}) => Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('$titulo · ${items.length}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.primary)),
+            if (nota != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(nota, style: const TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.3)),
+              ),
+            const SizedBox(height: 8),
+            for (final a in items)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _TarjetaAfectacion(
+                  afectacion: a,
+                  tareaId: _t.id,
+                  enCola: _reinspeccionGuardada(d, a),
+                  onReinspeccionar: () => _reinspeccionar(a),
+                  onTratar: () => _tratar(a),
+                ),
+              ),
+          ]),
+        );
+
+    return [
+      if (porReinspeccionar.isNotEmpty) grupo('Por reinspeccionar', porReinspeccionar),
+      if (porTratar.isNotEmpty)
+        grupo(
+          'Por tratar',
+          porTratar,
+          // MEJ-07: antes los dos botones salían juntos y «Registrar tratamiento» se bloqueaba recién al
+          // tocarlo. El motivo se explica aquí, una vez, antes de que el usuario lo intente.
+          nota: 'El tratamiento se registra en una labor de tratamiento, no en esta. Aquí solo puedes cerrarlas si resultaron falsa alarma.',
+        ),
+      if (yaRevisadas.isNotEmpty) grupo('Ya revisadas', yaRevisadas),
+    ];
+  }
+
   /// Al llegar desde Pendientes, la afectación que se tocó va primero: es la que el usuario venía a atender.
   List<AfectacionEnfermedad> _ordenParaMostrar(List<AfectacionEnfermedad> xs) {
     final id = widget.afectacionDestacada;
@@ -328,29 +377,23 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
             ],
           ]),
         ),
+        // MEJ-06: el título decía «Afectaciones a reinspeccionar» pero la lista traía de todo mezclado:
+        // las que faltan por revisar, las que ni siquiera tienen tratamiento y las ya revisadas. Ahora
+        // van en tres grupos con su contador, en el orden en que hay que atenderlas, y los vacíos no se
+        // muestran.
         if (d.afectaciones.isNotEmpty)
           SeccionInfo(
-            titulo: 'Afectaciones a reinspeccionar',
+            titulo: 'Afectaciones del lote · ${d.afectaciones.length}',
             icono: Icons.track_changes,
             hijo: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Padding(
-                padding: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.only(bottom: 10),
                 child: Text(
-                  _t.todoElLote ? 'Labor de todo el lote: reinspecciona las activas antes de finalizar.' : 'Reinspecciona cada una antes de finalizar.',
+                  _t.todoElLote ? 'Labor de todo el lote: revisa las activas antes de finalizar.' : 'Revisa cada una antes de finalizar.',
                   style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                 ),
               ),
-              for (final a in _ordenParaMostrar(d.afectaciones))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _TarjetaAfectacion(
-                    afectacion: a,
-                    tareaId: _t.id,
-                    enCola: _reinspeccionGuardada(d, a),
-                    onReinspeccionar: () => _reinspeccionar(a),
-                    onTratar: () => _tratar(a),
-                  ),
-                ),
+              ..._grupos(d),
             ]),
           ),
         SeccionInfo(
@@ -387,6 +430,22 @@ class _TareaInspeccionScreenState extends State<TareaInspeccionScreen> {
               const Icon(Icons.photo_camera_outlined, size: 18, color: AppColors.textMuted),
               const SizedBox(width: 6),
               Expanded(child: Text(aviso, style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted))),
+            ]),
+          ),
+        // MEJ-08: antes de finalizar se dice qué queda por revisar, sin cambiar la regla para finalizar:
+        // la labor se puede cerrar igual, pero el usuario ya sabe qué deja sin hacer.
+        if (d.afectaciones.where((a) => _sinReinspeccionar(d, a)).length case final faltan when faltan > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(EstadoSanidad.enSeguimiento.icono, size: 18, color: EstadoSanidad.enSeguimiento.color),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  faltan == 1 ? 'Queda 1 afectación por reinspeccionar.' : 'Quedan $faltan afectaciones por reinspeccionar.',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: EstadoSanidad.enSeguimiento.color),
+                ),
+              ),
             ]),
           ),
         const SizedBox(height: 20),
