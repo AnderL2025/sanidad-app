@@ -218,7 +218,7 @@ void main() {
         final n = construirLineaDeVida([a], hoy, fechaSiembra: iso(siembra), fechaInicioRegistro: '2026-11-24');
         expect(n[0].tipo, TipoNodo.siembra);
         expect(n[1].tipo, TipoNodo.inicioRegistro);
-        expect(n[1].titulo, 'El sistema empieza a registrar');
+        expect(n[1].titulo, 'El lote empieza a registrarse');
         expect(n[1].fecha, DateTime(2026, 11, 24));
         expect(n[2].tipo, TipoNodo.sana);
         expect(n[2].fecha, DateTime(2026, 11, 24), reason: 'lo sano se cuenta desde que hay registros, no desde la siembra');

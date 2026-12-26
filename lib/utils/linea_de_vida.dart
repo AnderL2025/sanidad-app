@@ -4,6 +4,7 @@ import '../models/severidad.dart';
 import '../widgets/linea_eventos.dart' show textoResultado;
 import 'fecha.dart';
 import 'orden_eventos.dart';
+import 'pendientes.dart' show severidadActual;
 
 /// MEJ-01: el historial de una planta contaba afectaciones sueltas; no se leía como lo que pasó.
 /// Aquí se arma la historia completa y en orden: cuándo se sembró, cuándo enfermó, con qué se trató,
@@ -19,6 +20,7 @@ class NodoVida {
     this.observacion,
     this.registroId,
     this.severidad,
+    this.clave,
   });
 
   final TipoNodo tipo;
@@ -28,6 +30,10 @@ class NodoVida {
   final String? observacion; // lo que escribió quien registró
   final int? registroId; // afectación a la que pertenece, para abrir su ficha
   final String? severidad;
+
+  /// Identifica el paso para que una marca de la barra de vida pueda llevar hasta él: «d»+id la detección,
+  /// «e»+id un tratamiento o una reinspección (id del evento) y «r»+id la resolución (id de la afectación).
+  final String? clave;
 }
 
 /// Un tramo en el que la planta estuvo afectada: desde la detección hasta que se resolvió (o aún abierto).
@@ -85,7 +91,8 @@ List<_Tramo> _unir(List<_Tramo> tramos) {
 /// calculan siempre con todas: una planta no estuvo «sin afectaciones» solo porque el filtro oculte una plaga.
 ///
 /// Ronda final: antes de [fechaInicioRegistro] (la del lote; sin ella, el primer evento de la planta) el sistema no
-/// registraba nada, así que ese tiempo no se cuenta como sano. La línea marca el paso «El sistema empieza a registrar».
+/// registraba nada, así que ese tiempo no se cuenta como sano. La línea marca el paso «El lote empieza a registrarse»
+/// (si la fecha es la del lote) o «Primer registro de esta planta» (si es su primer evento).
 List<NodoVida> construirLineaDeVida(
   List<AfectacionEnfermedad> afectaciones,
   DateTime hoy, {
@@ -111,7 +118,9 @@ List<NodoVida> construirLineaDeVida(
   if (registro != null && (hueco || parseFecha(fechaInicioRegistro) != null)) {
     nodos.add(NodoVida(
       tipo: TipoNodo.inicioRegistro,
-      titulo: 'El sistema empieza a registrar',
+      // Acabado: el paso salía con fechas distintas en plantas del mismo lote y sonaba a algo del lote. Ahora dice
+      // de dónde sale la fecha.
+      titulo: registroDelLote(act, fechaInicioRegistro) ? 'El lote empieza a registrarse' : 'Primer registro de esta planta',
       fecha: registro,
       detalle: hueco ? 'antes, ${duracionEntre(siembra, registro)} sin registros' : null,
     ));
@@ -185,6 +194,7 @@ List<NodoVida> _capitulo(AfectacionEnfermedad a, DateTime hoy, {bool conNombre =
       observacion: a.observacion,
       registroId: a.registroId,
       severidad: a.severidadInicial ?? a.severidad,
+      clave: 'd${a.registroId}',
     ),
   ];
 
@@ -200,6 +210,7 @@ List<NodoVida> _capitulo(AfectacionEnfermedad a, DateTime hoy, {bool conNombre =
             detalle: conQue(e.dosis == null ? null : '${formatoNumero(e.dosis!)} ${e.dosisUnidad ?? ''}'.trim()),
             observacion: e.observacion,
             registroId: a.registroId,
+            clave: 'e${e.id}',
           )
         : NodoVida(
             tipo: TipoNodo.reinspeccion,
@@ -209,6 +220,7 @@ List<NodoVida> _capitulo(AfectacionEnfermedad a, DateTime hoy, {bool conNombre =
             observacion: e.observacion,
             registroId: a.registroId,
             severidad: e.severidad,
+            clave: 'e${e.id}',
           ));
   }
 
@@ -221,6 +233,7 @@ List<NodoVida> _capitulo(AfectacionEnfermedad a, DateTime hoy, {bool conNombre =
       fecha: cierre,
       detalle: falsa ? null : 'duró ${duracionEntre(parseFecha(a.fechaDeteccion)!, cierre)}',
       registroId: a.registroId,
+      clave: 'r${a.registroId}',
     ));
   } else {
     final desde = parseFecha(a.fechaUltimoEvento) ?? parseFecha(a.fechaDeteccion);
@@ -247,6 +260,33 @@ DateTime? inicioDeRegistros(List<AfectacionEnfermedad> afectaciones, String? fec
   }
   if (lote == null) return primera;
   return primera != null && primera.isBefore(lote) ? primera : lote;
+}
+
+/// ¿La fecha de [inicioDeRegistros] es la del lote? Si no, es el primer evento de la planta (el lote no tiene fecha o
+/// la planta ya tenía registros antes).
+bool registroDelLote(List<AfectacionEnfermedad> afectaciones, String? fechaInicioRegistro) {
+  final lote = parseFecha(fechaInicioRegistro);
+  return lote != null && inicioDeRegistros(afectaciones, fechaInicioRegistro) == lote;
+}
+
+/// Un evento de la planta, para su marca sobre la barra de vida.
+class MarcaVida {
+  const MarcaVida({required this.fecha, required this.tipo, required this.registroId, required this.nombre, required this.clave});
+  final DateTime fecha; // día
+  final TipoNodo tipo; // deteccion, tratamiento, reinspeccion o recuperada (resolución)
+  final int registroId;
+  final String nombre; // de la afectación
+  final String clave; // la del paso de la línea de vida al que lleva (ver [NodoVida.clave])
+
+  String get que => switch (tipo) {
+        TipoNodo.deteccion => 'detección',
+        TipoNodo.tratamiento => 'tratamiento',
+        TipoNodo.reinspeccion => 'reinspección',
+        _ => 'resolución',
+      };
+
+  /// Lo que dice el lector de pantalla: «14 oct 2026, detección de Perforador del fruto».
+  String get descripcion => '${fechaCortaDt(fecha)}, $que de $nombre';
 }
 
 // ───────────────────────── Barra de vida ─────────────────────────
@@ -278,6 +318,10 @@ class ResumenVida {
     required this.masGrave,
     required this.masGraveNombre,
     this.desdeInicioRegistro = false,
+    this.inicioRegistro,
+    this.registroDelLote = false,
+    this.marcas = const [],
+    this.masGraveAhora,
   });
 
   final DateTime inicio; // siembra; sin ella, el inicio de registros o la primera detección
@@ -288,8 +332,12 @@ class ResumenVida {
   final List<({DateTime fecha, int registroId})> detecciones; // una marca por detección
   final int afectaciones; // cuántas ha tenido (sin las anuladas)
   final int? diasSana; // cuántos días lleva sana hoy; null si hoy sigue afectada
-  final Severidad? masGrave;
+  final Severidad? masGrave; // la peor severidad que llegó a tener
   final String? masGraveNombre;
+  final Severidad? masGraveAhora; // la severidad actual de esa afectación, si sigue abierta y ya no es la peor
+  final DateTime? inicioRegistro; // día en que empiezan los registros (ver [inicioDeRegistros])
+  final bool registroDelLote; // esa fecha es la del lote y no el primer evento de la planta
+  final List<MarcaVida> marcas; // un evento por marca, en orden de fecha
 
   int get diasTotal => tramos.fold(0, (n, t) => n + t.dias);
   int get diasAfectada => tramos.where((t) => t.afectado).fold(0, (n, t) => n + t.dias);
@@ -367,15 +415,44 @@ ResumenVida? resumenDeVida(List<AfectacionEnfermedad> afectaciones, DateTime hoy
 
   Severidad? masGrave;
   String? nombre;
+  AfectacionEnfermedad? deLaMasGrave;
   for (final a in act) {
     for (final c in [a.severidadInicial, a.severidad, for (final e in eventosEnOrden(a)) e.severidad]) {
       final s = Severidad.deClave(c);
       if (s != null && (masGrave == null || s.index > masGrave.index)) {
         masGrave = s;
         nombre = a.enfermedad ?? a.tipo.titulo;
+        deLaMasGrave = a;
       }
     }
   }
+  // Acabado: la barra mostraba lo peor que llegó a estar y la labor cómo está ahora, y parecían contradecirse.
+  final ahora = deLaMasGrave == null || deLaMasGrave.estado == 'RESUELTA' ? null : Severidad.deClave(severidadActual(deLaMasGrave));
+
+  final marcas = <MarcaVida>[];
+  for (final a in act) {
+    final n = a.enfermedad ?? a.tipo.titulo;
+    marcas.add(MarcaVida(fecha: _d(parseFecha(a.fechaDeteccion)!), tipo: TipoNodo.deteccion, registroId: a.registroId, nombre: n, clave: 'd${a.registroId}'));
+    for (final e in eventosEnOrden(a)) {
+      final f = parseFecha(e.fecha);
+      if (f == null) continue;
+      marcas.add(MarcaVida(
+        fecha: _d(f),
+        tipo: e.esTratamiento ? TipoNodo.tratamiento : TipoNodo.reinspeccion,
+        registroId: a.registroId,
+        nombre: n,
+        clave: 'e${e.id}',
+      ));
+    }
+    final c = _cierre(a);
+    if (c != null) marcas.add(MarcaVida(fecha: _d(c), tipo: TipoNodo.recuperada, registroId: a.registroId, nombre: n, clave: 'r${a.registroId}'));
+  }
+  // El mismo día, en el orden en que se armaron (la detección, lo que se le hizo, su cierre): List.sort no es estable.
+  final posicion = {for (var i = 0; i < marcas.length; i++) marcas[i]: i};
+  marcas.sort((x, y) {
+    final c = x.fecha.compareTo(y.fecha);
+    return c != 0 ? c : posicion[x]!.compareTo(posicion[y]!);
+  });
 
   final ultimo = tramos.last;
   return ResumenVida(
@@ -389,6 +466,10 @@ ResumenVida? resumenDeVida(List<AfectacionEnfermedad> afectaciones, DateTime hoy
     diasSana: !ultimo.sana ? null : fin.subtract(_unDia).difference(ultimo.inicio).inDays,
     masGrave: masGrave,
     masGraveNombre: nombre,
+    masGraveAhora: ahora == masGrave ? null : ahora,
+    inicioRegistro: registro == null ? null : _d(registro),
+    registroDelLote: registroDelLote(act, fechaInicioRegistro),
+    marcas: marcas,
   );
 }
 

@@ -8,13 +8,16 @@ import '../utils/linea_de_vida.dart';
 /// cuándo enfermó, con qué se trató, cuándo se recuperó y cuánto estuvo sana.
 /// Los tramos sanos van en gris y con la línea punteada, para que se distingan de un vistazo.
 class LineaDeVida extends StatelessWidget {
-  const LineaDeVida({super.key, required this.nodos, this.onTocarAfectacion, this.claves = const {}});
+  const LineaDeVida({super.key, required this.nodos, this.onTocarAfectacion, this.claveDe, this.resaltado});
 
   final List<NodoVida> nodos;
   final void Function(int registroId)? onTocarAfectacion;
 
-  /// Clave del capítulo de cada afectación (va en su detección), para que la barra de vida pueda llevar hasta él.
-  final Map<int, GlobalKey> claves;
+  /// Clave de cada paso (por su [NodoVida.clave]), para que la barra de vida pueda llevar hasta él.
+  final GlobalKey Function(String clave)? claveDe;
+
+  /// El paso al que acaba de llevar una marca de la barra: se resalta un momento.
+  final String? resaltado;
 
   @override
   Widget build(BuildContext context) {
@@ -24,8 +27,9 @@ class LineaDeVida extends StatelessWidget {
       children: [
         for (var i = 0; i < nodos.length; i++)
           _Nodo(
-            key: nodos[i].tipo == TipoNodo.deteccion && nodos[i].registroId != null ? claves[nodos[i].registroId] : null,
+            key: nodos[i].clave == null ? null : claveDe?.call(nodos[i].clave!),
             nodo: nodos[i],
+            resaltado: resaltado != null && nodos[i].clave == resaltado,
             primero: i == 0,
             ultimo: i == nodos.length - 1,
             onTocar: onTocarAfectacion == null || nodos[i].registroId == null
@@ -36,6 +40,9 @@ class LineaDeVida extends StatelessWidget {
     );
   }
 }
+
+/// Color de cada tipo de paso: las marcas de la barra de vida usan el mismo.
+Color colorDeNodo(TipoNodo t) => _estilo(t).color;
 
 /// Color e ícono de cada paso. Se mantienen los del resto de la app: rojo para lo que está
 /// afectado, ámbar para lo que sigue en seguimiento y verde para lo sano o recuperado.
@@ -51,11 +58,12 @@ class LineaDeVida extends StatelessWidget {
     };
 
 class _Nodo extends StatelessWidget {
-  const _Nodo({super.key, required this.nodo, required this.primero, required this.ultimo, this.onTocar});
+  const _Nodo({super.key, required this.nodo, required this.primero, required this.ultimo, this.onTocar, this.resaltado = false});
 
   final NodoVida nodo;
   final bool primero;
   final bool ultimo;
+  final bool resaltado;
   final VoidCallback? onTocar;
 
   @override
@@ -136,13 +144,22 @@ class _Nodo extends StatelessWidget {
       ),
     );
 
+    // Resalte del paso al que llevó una marca de la barra: aparece y se va sin transición si se pide reducir movimiento.
+    final quieto = MediaQuery.disableAnimationsOf(context);
     return Semantics(
       label: enVoz,
       button: onTocar != null,
       excludeSemantics: true,
-      child: onTocar == null
-          ? cuerpo
-          : InkWell(borderRadius: BorderRadius.circular(12), onTap: onTocar, child: cuerpo),
+      child: AnimatedContainer(
+        duration: quieto ? Duration.zero : const Duration(milliseconds: 250),
+        decoration: BoxDecoration(
+          color: resaltado ? e.fondo : e.fondo.withValues(alpha: 0),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: onTocar == null
+            ? cuerpo
+            : InkWell(borderRadius: BorderRadius.circular(12), onTap: onTocar, child: cuerpo),
+      ),
     );
   }
 }

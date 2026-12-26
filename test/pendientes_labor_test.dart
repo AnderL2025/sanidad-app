@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanidad_uleam/models/afectacion_enfermedad.dart';
 import 'package:sanidad_uleam/models/lote.dart';
@@ -13,6 +14,7 @@ import 'package:sanidad_uleam/screens/mis_tareas_screen.dart';
 import 'package:sanidad_uleam/screens/planta_detalle_screen.dart';
 import 'package:sanidad_uleam/screens/registrar_tratamiento_screen.dart';
 import 'package:sanidad_uleam/widgets/barra_de_vida.dart';
+import 'package:sanidad_uleam/widgets/linea_de_vida.dart';
 import 'package:sanidad_uleam/widgets/linea_eventos.dart';
 import 'package:sanidad_uleam/widgets/tarjeta_registro.dart';
 import 'package:sanidad_uleam/models/tarea.dart';
@@ -371,7 +373,7 @@ void main() {
         );
 
     Future<void> tocarFinalDeLaBarra(WidgetTester t) async {
-      final barra = find.descendant(of: find.byType(BarraDeVida), matching: find.byType(GestureDetector)).first;
+      final barra = find.byKey(const ValueKey('barra-de-vida'));
       await t.ensureVisible(barra);
       await t.pumpAndSettle();
       final r = t.getRect(barra);
@@ -391,7 +393,7 @@ void main() {
       expect(find.text('5'), findsOneWidget, reason: 'ya no se repite en las casillas de la planta');
       expect(enLaBarra('Afectada'), findsOneWidget, reason: 'hoy no lleva días sana');
       expect(enLaBarra('Severa'), findsOneWidget);
-      expect(enLaBarra('La más grave'), findsOneWidget);
+      expect(enLaBarra('La más grave que tuvo'), findsOneWidget);
       expect(enLaBarra('Antracnosis'), findsOneWidget, reason: 'el nombre en su propia línea, no pegado a la etiqueta');
       expect(t.getTopLeft(find.byType(BarraDeVida)).dy, lessThan(t.getTopLeft(find.text('Lo que le ha pasado a esta planta, del primer registro al último. Toca un paso para ver su ficha.')).dy));
       expect(capitulo.hitTestable(), findsNothing);
@@ -465,10 +467,13 @@ void main() {
       final s = Servidor()..afectaciones = conNombreLargo();
       await abrir(t, s, fichaConInicio());
       Finder enLaBarra(String x) => find.descendant(of: find.byType(BarraDeVida), matching: find.text(x));
-      expect(enLaBarra('Sin registros'), findsOneWidget, reason: 'leyenda del tramo gris');
       expect(find.bySemanticsLabel(RegExp(r'^Vida de la planta: de \d+ meses, \d+ sin registros, \d+ con afectaciones\.')), findsOneWidget);
-      await tocar(t, find.text('El sistema empieza a registrar'));
-      expect(find.text('El sistema empieza a registrar'), findsOneWidget);
+      // Acabado: el gris es casi todo, así que la barra empieza en «Desde que hay registros»; el gris sale en «Toda la vida».
+      expect(enLaBarra('Sin registros'), findsNothing);
+      await tocar(t, find.text('Toda la vida'));
+      expect(enLaBarra('Sin registros'), findsOneWidget, reason: 'leyenda del tramo gris');
+      await tocar(t, find.text('El lote empieza a registrarse'));
+      expect(find.text('El lote empieza a registrarse'), findsOneWidget);
     });
 
     for (final escala in [1.0, 2.0]) {
@@ -522,13 +527,195 @@ void main() {
       expect(find.textContaining('ULEAM'), findsNothing, reason: 'la institución no se usa como nombre del producto');
       expect(t.widget<Text>(abajo).style?.fontSize, 18);
       expect(t.widget<Text>(abajo).style?.fontWeight, FontWeight.w700);
-      final logo = find.byWidgetPredicate((w) => w is Image && w.image is AssetImage && (w.image as AssetImage).assetName == 'assets/Logo.png');
+      // Acabado: el símbolo claro, sin el recuadro blanco que lo hacía ver como un parche.
+      final logo = find.byWidgetPredicate((w) => w is Image && w.image is AssetImage && (w.image as AssetImage).assetName == 'assets/logo_claro.png');
       expect(logo, findsOneWidget);
+      expect(
+        find.ancestor(of: logo, matching: find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).color == Colors.white)),
+        findsNothing,
+        reason: 'sin recuadro blanco',
+      );
       expect(t.getRect(logo).right, lessThan(t.getRect(arriba).left), reason: 'el logo va a la izquierda del título');
       final centroTitulo = (t.getRect(arriba).top + t.getRect(abajo).bottom) / 2;
       expect((t.getRect(logo).center.dy - centroTitulo).abs(), lessThan(4), reason: 'alineado con el texto');
       expect(find.bySemanticsLabel('AgroGestión · Sanidad'), findsOneWidget);
     });
+  });
+
+  group('Acabado · barra de vida, título y marca', () {
+    Map<String, dynamic> ev(int id, String tipo, String fecha, {String? resultado}) => {
+          'id': id,
+          'tipo_evento': tipo,
+          'tarea_id': 39,
+          if (tipo == 'TRATAMIENTO') 'insumo_id': 5,
+          'resultado': ?resultado,
+          'estado': 'REGISTRADO',
+          'fecha': fecha,
+        };
+
+    /// Como la F1C1: sembrada en 2024, registros del lote desde el 24 nov 2026 y siete eventos.
+    List<Map<String, dynamic>> historialLargo() => [
+          {
+            ...afectacionJson(id: 1, estado: 'RESUELTA', eventos: [
+              ev(11, 'TRATAMIENTO', '2026-11-26'),
+              ev(12, 'SEGUIMIENTO', '2026-11-27', resultado: 'MEJORO'),
+              ev(13, 'SEGUIMIENTO', '2026-12-02', resultado: 'CONTROLADA'),
+            ]),
+            'nombre': 'Antracnosis',
+            'tipo': 'ENFERMEDAD',
+            'fecha_deteccion': '2026-11-24',
+          },
+          {...afectacionJson(id: 2, estado: 'EN_SEGUIMIENTO', eventos: [ev(21, 'TRATAMIENTO', '2026-12-11')]), 'fecha_deteccion': '2026-12-10'},
+        ];
+
+    Widget ficha({String codigo = 'T001-L1-F01C01', String? siembra = '2024-03-15', String? inicioRegistro = '2026-11-24'}) => PlantaDetalleScreen(
+          planta: Planta.fromJson({'id': 16, 'lote_id': 1, 'codigo_planta': codigo, 'fecha_siembra': ?siembra}),
+          lote: Lote.fromJson({'id': 1, 'codigo_lote': 'T001-L1', 'nombre_lote': 'Lote 1', 'fecha_inicio_registro': ?inicioRegistro}),
+        );
+
+    Finder enLaBarra(Finder f) => find.descendant(of: find.byType(BarraDeVida), matching: f);
+    bool esPintorDeAnios(Widget w) => w is CustomPaint && w.painter.runtimeType.toString() == '_PintorAnios';
+
+    /// El paso resaltado de la línea de vida (su fondo deja de ser transparente), o null.
+    Finder? resaltado(WidgetTester t) {
+      final todos = find.descendant(of: find.byType(LineaDeVida), matching: find.byType(AnimatedContainer));
+      for (var i = 0; i < todos.evaluate().length; i++) {
+        final d = t.widget<AnimatedContainer>(todos.at(i)).decoration as BoxDecoration?;
+        if ((d?.color?.a ?? 0) > 0) return todos.at(i);
+      }
+      return null;
+    }
+
+    Future<void> tocarMarca(WidgetTester t, String etiqueta) async {
+      final m = find.bySemanticsLabel(etiqueta);
+      expect(m, findsOneWidget, reason: etiqueta);
+      await t.ensureVisible(m);
+      await t.pumpAndSettle();
+      await t.tapAt(t.getCenter(m));
+    }
+
+    testWidgets('1a: con el gris casi todo, la barra empieza en «Desde que hay registros», y el control se anuncia', (t) async {
+      final semantica = t.ensureSemantics();
+      await abrir(t, Servidor()..afectaciones = historialLargo(), ficha());
+      final registros = find.bySemanticsLabel('Desde que hay registros');
+      final toda = find.bySemanticsLabel('Toda la vida');
+      expect(t.getSemantics(registros), matchesSemantics(label: 'Desde que hay registros', isButton: true, isSelected: true, hasSelectedState: true, isInMutuallyExclusiveGroup: true));
+      expect(t.getSemantics(toda), matchesSemantics(label: 'Toda la vida', isButton: true, hasSelectedState: true, isInMutuallyExclusiveGroup: true, hasTapAction: true));
+      expect(t.getSize(registros).height, greaterThanOrEqualTo(48));
+      expect(t.getSize(toda).height, greaterThanOrEqualTo(48));
+      // Escala: los extremos con su fecha; el rango es de un mes, sin años.
+      expect(enLaBarra(find.text('Inicio de registros · 24 nov 2026')), findsOneWidget);
+      expect(enLaBarra(find.textContaining('Hoy · ')), findsOneWidget);
+      expect(find.byWidgetPredicate(esPintorDeAnios), findsNothing);
+      expect(enLaBarra(find.text('Sin registros')), findsNothing);
+
+      await tocar(t, find.text('Toda la vida'));
+      expect(t.getSemantics(toda), matchesSemantics(label: 'Toda la vida', isButton: true, isSelected: true, hasSelectedState: true, isInMutuallyExclusiveGroup: true));
+      expect(enLaBarra(find.text('Siembra · 15 mar 2024')), findsOneWidget);
+      expect(enLaBarra(find.text('Sin registros')), findsOneWidget);
+      expect(find.byWidgetPredicate(esPintorDeAnios), findsOneWidget, reason: 'más de un año: marcas de año');
+      semantica.dispose();
+    });
+
+    testWidgets('1b: historial largo (siete eventos): las marcas cercanas se juntan y tocar una lleva a su paso y lo resalta', (t) async {
+      await abrir(t, Servidor()..afectaciones = historialLargo(), ficha());
+      // Cada marca se lee sola. La reinspección que cerró la antracnosis y su resolución caen el mismo día: una sola marca.
+      expect(find.bySemanticsLabel('24 nov 2026, detección de Antracnosis'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('2 eventos juntos: 2 dic 2026, reinspección de Antracnosis; 2 dic 2026, resolución de Antracnosis'),
+        findsOneWidget,
+      );
+      expect(resaltado(t), isNull);
+      await tocarMarca(t, '2 eventos juntos: 2 dic 2026, reinspección de Antracnosis; 2 dic 2026, resolución de Antracnosis');
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      final r = resaltado(t);
+      expect(r, isNotNull, reason: 'el paso se resalta');
+      expect(find.descendant(of: r!, matching: find.textContaining('Revisada')), findsOneWidget, reason: 'lleva a la primera del grupo: la reinspección');
+      expect(find.descendant(of: r, matching: find.textContaining('2 dic 2026')), findsOneWidget);
+      expect(r.hitTestable(), findsOneWidget, reason: 'la lista bajó hasta él');
+      await t.pump(const Duration(seconds: 2));
+      await t.pumpAndSettle();
+      expect(resaltado(t), isNull, reason: 'el resalte dura un momento');
+    });
+
+    testWidgets('1b: con «reducir movimiento», ni desplazamiento animado ni resalte animado', (t) async {
+      t.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await abrir(t, Servidor()..afectaciones = historialLargo(), ficha());
+      await tocarMarca(t, '2 eventos juntos: 2 dic 2026, reinspección de Antracnosis; 2 dic 2026, resolución de Antracnosis');
+      await t.pump(); // un solo cuadro
+      final r = resaltado(t);
+      expect(r, isNotNull);
+      expect(t.widget<AnimatedContainer>(r!).duration, Duration.zero);
+      expect(find.descendant(of: r, matching: find.textContaining('Revisada')), findsOneWidget);
+      expect(r.hitTestable(), findsOneWidget);
+      await t.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('1b: con el lector de pantalla, cada marca lleva a su paso (la del borde, a la detección)', (t) async {
+      final semantica = t.ensureSemantics();
+      await abrir(t, Servidor()..afectaciones = historialLargo(), ficha());
+      final marca = find.semantics.byLabel('24 nov 2026, detección de Antracnosis');
+      t.semantics.tap(marca);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.descendant(of: resaltado(t)!, matching: find.text('Afectada por Antracnosis')), findsOneWidget);
+      await t.pump(const Duration(seconds: 2));
+      semantica.dispose();
+    });
+
+    testWidgets('1: planta con un solo evento: una marca, sin control de vistas (no hay gris)', (t) async {
+      await abrir(t, Servidor()..afectaciones = [afectacionJson()], ficha(codigo: 'T001-L1-F03C04', siembra: null, inicioRegistro: null));
+      expect(find.text('Toda la vida'), findsNothing);
+      expect(find.text('Desde que hay registros'), findsNothing);
+      await tocarMarca(t, '14 oct 2026, detección de Perforador del fruto');
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.descendant(of: resaltado(t)!, matching: find.text('Afectada por Perforador del fruto')), findsOneWidget);
+      await t.pump(const Duration(seconds: 2));
+    });
+
+    for (final escala in [1.0, 2.0]) {
+      testWidgets('1: el gris casi todo con la letra al ${(escala * 100).round()} %: sin desbordes y marcas de 48 dp', (t) async {
+        t.platformDispatcher.textScaleFactorTestValue = escala;
+        addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+        await abrir(t, Servidor()..afectaciones = historialLargo(), ficha());
+        expect(t.takeException(), isNull);
+        final marca = find.bySemanticsLabel('24 nov 2026, detección de Antracnosis');
+        expect(t.getSize(marca), const Size(48, 48));
+        await tocar(t, find.text('Toda la vida'));
+        expect(t.takeException(), isNull);
+      });
+    }
+
+    testWidgets('3: «La más grave que tuvo»: severa, y debajo «ahora: moderada»', (t) async {
+      final f3c4 = {...afectacionTratada(), 'severidad_inicial': 'SEVERA', 'severidad': 'MODERADA'};
+      await abrir(t, Servidor()..afectaciones = [f3c4], ficha(codigo: 'T001-L1-F03C04'));
+      expect(enLaBarra(find.text('Severa')), findsOneWidget);
+      expect(enLaBarra(find.text('La más grave que tuvo')), findsOneWidget);
+      expect(enLaBarra(find.text('Perforador del fruto')), findsOneWidget);
+      expect(enLaBarra(find.text('ahora: moderada')), findsOneWidget);
+    });
+
+    for (final escala in [1.0, 2.0]) {
+      testWidgets('4a: el título más largo («Fila 12 · Columna 12») cabe entero con la letra al ${(escala * 100).round()} %', (t) async {
+        t.platformDispatcher.textScaleFactorTestValue = escala;
+        addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+        await abrir(t, Servidor()..afectaciones = [afectacionJson()], ficha(codigo: 'T001-L1-F12C12'));
+        expect(t.takeException(), isNull);
+        final titulo = find.descendant(of: find.byType(AppBar), matching: find.text('Fila 12 · Columna 12'));
+        expect(titulo, findsOneWidget);
+        final parrafo = t.renderObject<RenderParagraph>(find.descendant(of: titulo, matching: find.byType(RichText)));
+        expect(parrafo.didExceedMaxLines, isFalse, reason: 'no se corta');
+        final r = t.getRect(titulo);
+        final barra = t.getRect(find.byType(AppBar));
+        final filtro = t.getRect(find.byTooltip('Filtros'));
+        expect(r.right, lessThanOrEqualTo(filtro.left), reason: 'no se mete bajo los iconos');
+        expect(r.top >= barra.top && r.bottom <= barra.bottom, isTrue, reason: 'cabe en el alto de la barra');
+        await expectLater(t, meetsGuideline(androidTapTargetGuideline), reason: 'los iconos conservan sus 48 dp');
+      });
+    }
   });
 
 }

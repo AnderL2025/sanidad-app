@@ -162,12 +162,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           label: 'AgroGestión · Sanidad',
           excludeSemantics: true,
           child: Row(children: [
-            Container(
+            // Solo el símbolo, sin recuadro. El Logo.png es verde sobre blanco y sobre la barra verde no se veía
+            // (1,05:1 el verde oscuro): aquí va su versión clara, blanca con transparencia (11,08:1 y 7,71:1).
+            SizedBox(
               width: 36,
               height: 36,
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
-              child: Image.asset('assets/Logo.png', fit: BoxFit.contain),
+              child: Image.asset('assets/logo_claro.png', fit: BoxFit.contain),
             ),
             const SizedBox(width: 10),
             const Flexible(

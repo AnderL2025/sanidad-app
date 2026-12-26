@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:math' as math;
 import '../widgets/estado_planta_chip.dart';
 import '../models/estado_sanidad.dart';
 import '../utils/planta.dart';
@@ -48,16 +50,27 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
   final _service = SanidadService();
   late CargaLocalPrimero<_Datos> _carga = CargaLocalPrimero(_cargar); // LENT-01
   FiltroHistorial _filtro = const FiltroHistorial();
-  final _capitulos = <int, GlobalKey>{}; // registroId → capítulo de la línea de vida, para llegar desde la barra
+  final _pasos = <String, GlobalKey>{}; // clave del paso → su lugar en la línea de vida, para llegar desde la barra
+  String? _resaltado; // el paso al que acaba de llevar una marca de la barra
+  Timer? _finResalte;
 
-  GlobalKey _claveDe(int id) => _capitulos.putIfAbsent(id, GlobalKey.new);
+  GlobalKey _claveDe(String clave) => _pasos.putIfAbsent(clave, GlobalKey.new);
 
-  /// Baja hasta el capítulo de esa afectación. Sin animación si el teléfono pide reducir movimiento.
-  void _irACapitulo(int id) {
-    final ctx = _capitulos[id]?.currentContext;
-    if (ctx == null) return; // oculta por el filtro
+  /// Baja hasta el capítulo de esa afectación (su detección). Sin animación si el teléfono pide reducir movimiento.
+  void _irACapitulo(int id) => _irAPaso('d$id', alineacion: 0.1);
+
+  /// Baja hasta un paso de la línea de vida. Con [resaltar], lo marca un momento (la marca de la barra lleva aquí).
+  void _irAPaso(String clave, {double alineacion = 0.3, bool resaltar = false}) {
+    final ctx = _pasos[clave]?.currentContext;
+    if (ctx == null) return; // oculto por el filtro
     final quieto = MediaQuery.disableAnimationsOf(context);
-    Scrollable.ensureVisible(ctx, alignment: 0.1, duration: quieto ? Duration.zero : const Duration(milliseconds: 350), curve: Curves.easeOut);
+    Scrollable.ensureVisible(ctx, alignment: alineacion, duration: quieto ? Duration.zero : const Duration(milliseconds: 350), curve: Curves.easeOut);
+    if (!resaltar) return;
+    _finResalte?.cancel();
+    setState(() => _resaltado = clave);
+    _finResalte = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _resaltado = null);
+    });
   }
 
   Future<_Datos> _cargar() async {
@@ -85,6 +98,7 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
   @override
   void dispose() {
     cambiosDeDatos.removeListener(_alCambiarDatos);
+    _finResalte?.cancel();
     super.dispose();
   }
 
@@ -117,15 +131,53 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(etiquetaPlanta(widget.planta.codigoPlanta)), actions: [
-        BotonFiltroHistorial(filtro: _filtro, onCambio: (f) => setState(() => _filtro = f)),
-        const BotonAyudaEstados(),
-      ]),
+      appBar: _barraSuperior(context),
       body: VistaCarga<_Datos>(
         carga: _carga,
         error: (e) => ErrorReintentar(error: e, onReintentar: _recargar),
         datos: (d) => RefreshIndicator(onRefresh: _recargar, child: _contenido(d)),
       ),
+    );
+  }
+
+  /// Acabado: el título se cortaba («Fila 2 · Column…»). Se le da más ancho (menos margen junto a la flecha y a los
+  /// iconos, que conservan sus 48 dp) y, si aun así no cabe en una línea, baja a dos y la barra crece. Si una sola
+  /// palabra no cabe ni así (letra muy grande o un código sin fila y columna), se achica lo justo para que se vea entera.
+  PreferredSizeWidget _barraSuperior(BuildContext context) {
+    const espacio = 4.0; // a cada lado del título
+    final titulo = etiquetaPlanta(widget.planta.codigoPlanta);
+    final tema = Theme.of(context);
+    final estilo = (tema.appBarTheme.titleTextStyle ?? tema.textTheme.titleLarge ?? const TextStyle(fontSize: 22)).copyWith(color: Colors.white);
+    final escala = MediaQuery.textScalerOf(context);
+    final ancho = math.max(40.0, MediaQuery.sizeOf(context).width - kToolbarHeight - 2 * kMinInteractiveDimension - 2 * espacio);
+    final tamano = estilo.fontSize ?? 22;
+    TextScaler escalaCon(double f) => f == 1 ? escala : TextScaler.linear(escala.scale(tamano) / tamano * f);
+    TextPainter medir(double f) =>
+        TextPainter(text: TextSpan(text: titulo, style: estilo), textScaler: escalaCon(f), textDirection: TextDirection.ltr, maxLines: 2)
+          ..layout(maxWidth: ancho);
+    var factor = 1.0;
+    var medida = medir(factor);
+    // Cabe si ninguna palabra se parte (la más ancha entra en el ancho) y no pasa de dos líneas.
+    while ((medida.didExceedMaxLines || medida.minIntrinsicWidth > ancho) && factor > 0.3) {
+      medida.dispose();
+      factor *= 0.9;
+      medida = medir(factor);
+    }
+    final alto = math.max(kToolbarHeight, medida.height + 16);
+    medida.dispose();
+    return AppBar(
+      toolbarHeight: alto,
+      titleSpacing: espacio,
+      title: Text(
+        titulo,
+        maxLines: 2,
+        softWrap: true,
+        textScaler: escalaCon(factor),
+      ),
+      actions: [
+        BotonFiltroHistorial(filtro: _filtro, onCambio: (f) => setState(() => _filtro = f)),
+        const BotonAyudaEstados(),
+      ],
     );
   }
 
@@ -189,7 +241,7 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
             icono: Icons.history,
             hijo: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (vida != null) ...[
-                BarraDeVida(resumen: vida, onTocarAfectacion: _irACapitulo),
+                BarraDeVida(resumen: vida, onTocarAfectacion: _irACapitulo, onTocarMarca: (c) => _irAPaso(c, resaltar: true)),
                 const SizedBox(height: 14),
               ],
               const Text(
@@ -211,7 +263,8 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
               else
                 LineaDeVida(
                   nodos: nodos,
-                  claves: {for (final a in d.afectaciones) a.registroId: _claveDe(a.registroId)},
+                  claveDe: _claveDe,
+                  resaltado: _resaltado,
                   onTocarAfectacion: (id) {
                     final clave = d.servidor.where((i) => i.afectacionId == id).map((i) => i.clave).firstOrNull;
                     final g = grupos.where((x) => x.clave == clave).firstOrNull;

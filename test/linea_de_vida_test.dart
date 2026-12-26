@@ -42,7 +42,7 @@ void main() {
     final a = afectacion(id: 1, deteccion: '2026-10-14', estado: 'ABIERTA');
     final n = construirLineaDeVida([a], hoy, fechaSiembra: '2026-09-04', fechaInicioRegistro: '2026-09-14');
     expect(n.map((x) => x.tipo).take(4), [TipoNodo.siembra, TipoNodo.inicioRegistro, TipoNodo.sana, TipoNodo.deteccion]);
-    expect(n[1].titulo, 'El sistema empieza a registrar');
+    expect(n[1].titulo, 'El lote empieza a registrarse', reason: 'la fecha es la del lote');
     expect(n[1].detalle, 'antes, 10 días sin registros');
     expect(n[2].detalle, 'durante 30 días');
   });
@@ -52,6 +52,7 @@ void main() {
     final n = construirLineaDeVida([a], hoy, fechaSiembra: '2026-09-14');
     expect(n.map((x) => x.tipo).take(3), [TipoNodo.siembra, TipoNodo.inicioRegistro, TipoNodo.deteccion]);
     expect(n[1].fecha, DateTime(2026, 10, 14));
+    expect(n[1].titulo, 'Primer registro de esta planta', reason: 'la fecha es el primer evento de la planta');
     expect(n[1].detalle, 'antes, 30 días sin registros');
     expect(n.where((x) => x.tipo == TipoNodo.sana), isEmpty);
   });
@@ -277,7 +278,7 @@ void main() {
     ));
     expect(t.takeException(), isNull);
     expect(find.text('Sembrada'), findsOneWidget);
-    expect(find.text('El sistema empieza a registrar'), findsOneWidget);
+    expect(find.text('El lote empieza a registrarse'), findsOneWidget);
     expect(find.text('Sin afectaciones'), findsNWidgets(2));
     expect(find.text('Sin fecha'), findsOneWidget);
     await t.tap(find.text('Recuperada de Perforador del fruto'));
