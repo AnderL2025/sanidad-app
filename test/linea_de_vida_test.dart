@@ -37,13 +37,23 @@ void main() {
     expect(construirLineaDeVida(const [], hoy), isEmpty);
   });
 
-  test('la siembra abre la historia y el tramo sano se cuenta hasta la primera detección', () {
+  test('la siembra abre la historia y el tramo sano se cuenta desde que el sistema registra', () {
+    // Ronda final: el tramo sano empieza en la fecha de inicio de registro del lote, no en la siembra.
+    final a = afectacion(id: 1, deteccion: '2026-10-14', estado: 'ABIERTA');
+    final n = construirLineaDeVida([a], hoy, fechaSiembra: '2026-09-04', fechaInicioRegistro: '2026-09-14');
+    expect(n.map((x) => x.tipo).take(4), [TipoNodo.siembra, TipoNodo.inicioRegistro, TipoNodo.sana, TipoNodo.deteccion]);
+    expect(n[1].titulo, 'El sistema empieza a registrar');
+    expect(n[1].detalle, 'antes, 10 días sin registros');
+    expect(n[2].detalle, 'durante 30 días');
+  });
+
+  test('sin fecha de inicio del lote, los registros empiezan con el primer evento: no hay tramo «sano» antes', () {
     final a = afectacion(id: 1, deteccion: '2026-10-14', estado: 'ABIERTA');
     final n = construirLineaDeVida([a], hoy, fechaSiembra: '2026-09-14');
-    expect(n.first.tipo, TipoNodo.siembra);
-    expect(n[1].tipo, TipoNodo.sana);
-    expect(n[1].detalle, 'durante 30 días');
-    expect(n[2].tipo, TipoNodo.deteccion);
+    expect(n.map((x) => x.tipo).take(3), [TipoNodo.siembra, TipoNodo.inicioRegistro, TipoNodo.deteccion]);
+    expect(n[1].fecha, DateTime(2026, 10, 14));
+    expect(n[1].detalle, 'antes, 30 días sin registros');
+    expect(n.where((x) => x.tipo == TipoNodo.sana), isEmpty);
   });
 
   test('cuenta la historia completa: enfermó, se trató, se recuperó y volvió a enfermar', () {
@@ -152,16 +162,19 @@ void main() {
       final enfermedad = afectacion(id: 2, deteccion: '2026-11-01', estado: 'RESUELTA', tipo: 'ENFERMEDAD', nombre: 'Antracnosis', eventos: [
         seguimiento('2026-11-10', 'CONTROLADA'),
       ]);
-      final n = construirLineaDeVida([plaga, enfermedad], hoy, fechaSiembra: '2026-09-01', incluir: (a) => a.registroId == 2);
+      final n = construirLineaDeVida([plaga, enfermedad], hoy,
+          fechaSiembra: '2026-09-01', fechaInicioRegistro: '2026-09-01', incluir: (a) => a.registroId == 2);
       expect(n.map((x) => x.tipo).toList(), [
         TipoNodo.siembra,
+        TipoNodo.inicioRegistro, // el lote registra desde la siembra: sin hueco
         TipoNodo.sana, // del 1 sep al 14 oct
         TipoNodo.deteccion,
         TipoNodo.reinspeccion,
         TipoNodo.recuperada,
         TipoNodo.sana, // desde el 30 nov, no desde el 10
       ]);
-      expect(n[1].detalle, 'durante 1 mes 13 días');
+      expect(n[1].detalle, isNull);
+      expect(n[2].detalle, 'durante 1 mes 13 días');
       expect(n.last.fecha, DateTime(2026, 11, 30));
       expect(n.where((x) => x.registroId == 1), isEmpty);
     });
@@ -255,7 +268,7 @@ void main() {
     ]);
     final segunda = afectacion(id: 2, deteccion: '2026-12-05', estado: 'ABIERTA');
     final nodos = [
-      ...construirLineaDeVida([primera, segunda], hoy, fechaSiembra: '2026-09-01'),
+      ...construirLineaDeVida([primera, segunda], hoy, fechaSiembra: '2026-09-01', fechaInicioRegistro: '2026-09-01'),
       const NodoVida(tipo: TipoNodo.sana, titulo: 'Sin fecha'),
     ];
     int? tocada;
@@ -264,6 +277,7 @@ void main() {
     ));
     expect(t.takeException(), isNull);
     expect(find.text('Sembrada'), findsOneWidget);
+    expect(find.text('El sistema empieza a registrar'), findsOneWidget);
     expect(find.text('Sin afectaciones'), findsNWidgets(2));
     expect(find.text('Sin fecha'), findsOneWidget);
     await t.tap(find.text('Recuperada de Perforador del fruto'));

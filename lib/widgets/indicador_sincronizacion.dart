@@ -23,11 +23,12 @@ class IndicadorSincronizacion extends StatelessWidget {
             : (AppColors.secondaryDark, AppColors.primarySoft, Icons.cloud_done_outlined);
     return Expanded(
       child: InkWell(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         onTap: pendientes > 0 ? onTap : null,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+          constraints: const BoxConstraints(minHeight: 48), // zona tocable mínima de 48 dp
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(24)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(icono, size: 14, color: fg),
             const SizedBox(width: 6),

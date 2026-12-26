@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanidad_uleam/models/afectacion_enfermedad.dart';
 import 'package:sanidad_uleam/models/estado_sanidad.dart';
+import 'package:sanidad_uleam/models/plazos_reinspeccion.dart';
 import 'package:sanidad_uleam/models/registro_pendiente.dart';
 import 'package:sanidad_uleam/models/severidad.dart';
 import 'package:sanidad_uleam/models/tarea.dart';
@@ -75,7 +76,8 @@ void main() {
     test('Pendientes también usa el orden: el tratamiento del mismo día no se toma por anterior a la reinspección', () {
       // En el orden del servidor parecía que faltaba reinspeccionar tras el tratamiento.
       final a = afectacion(deteccion: '2026-12-07', eventos: [seguimiento('2026-12-07', 'MEJORO'), tratamiento('2026-12-07')]);
-      expect(construirPendientes([a], const [], DateTime(2026, 12, 10)), isEmpty, reason: 'la siguiente toca el 22 dic');
+      const plazos = PlazosReinspeccion({'MODERADA': 7});
+      expect(construirPendientes([a], const [], DateTime(2026, 12, 10), plazos: plazos), isEmpty, reason: 'la siguiente toca el 14 dic');
     });
   });
 
@@ -83,32 +85,43 @@ void main() {
     TareaSanidad inspeccionDel(String fecha) =>
         TareaSanidad.fromJson({'id': 39, 'lote_id': 1, 'tipo': 'Inspeccion Fitosanitaria', 'fecha_fin': fecha, 'plantas': []});
 
-    test('caso del teléfono: detectada y tratada el 7 dic, labor planificada el 5 dic', () {
-      final a = afectacion(deteccion: '2026-12-07', eventos: [tratamiento('2026-12-07')]);
-      final p = construirPendientes([a], [inspeccionDel('2026-12-05')], hoy).single;
-      expect(p.fecha, DateTime(2026, 12, 7), reason: 'no el 5 dic, anterior a la propia detección');
-      expect(cuandoToca(p, hoy), 'Atrasada 15 días · desde el 7 dic 2026');
-      expect(p.fechaSugerida, isFalse, reason: 'hay labor planificada; solo no se muestra antes del último evento');
+    // Ronda final: la fecha es el último evento más el plazo de la severidad actual (tabla reinspeccion_dias) y la
+    // planificada solo manda si cae después. Antes salía «Atrasada … desde el 7 dic», el mismo día del tratamiento.
+    const tabla = PlazosReinspeccion({'SEVERA': 3, 'MODERADA': 7, 'LEVE': 15});
+
+    test('caso del teléfono: severa, detectada y tratada el 7 dic, labor planificada el 5 dic', () {
+      final a = afectacion(deteccion: '2026-12-07', severidad: 'SEVERA', eventos: [tratamiento('2026-12-07')]);
+      final p = construirPendientes([a], [inspeccionDel('2026-12-05')], hoy, plazos: tabla).single;
+      expect(p.fecha, DateTime(2026, 12, 10), reason: '7 dic + 3 días de SEVERA');
+      expect(cuandoToca(p, hoy), 'Atrasada 12 días · desde el 10 dic 2026');
+      expect(p.fechaSugerida, isTrue, reason: 'la planificada no era posterior: manda la cuenta por severidad');
     });
 
-    test('inverso: si la planificada es posterior al último evento, sigue mandando', () {
-      final a = afectacion(deteccion: '2026-12-07', eventos: [tratamiento('2026-12-07')]);
-      final p = construirPendientes([a], [inspeccionDel('2026-12-28')], hoy).single;
+    test('la planificada el mismo día del último evento no gana: nunca el mismo día del tratamiento', () {
+      final a = afectacion(deteccion: '2026-12-01', severidad: 'SEVERA', eventos: [tratamiento('2026-12-07')]);
+      expect(construirPendientes([a], [inspeccionDel('2026-12-07')], hoy, plazos: tabla).single.fecha, DateTime(2026, 12, 10));
+    });
+
+    test('inverso: si la planificada es posterior a la sugerida, manda la planificada', () {
+      final a = afectacion(deteccion: '2026-12-07', severidad: 'SEVERA', eventos: [tratamiento('2026-12-07')]);
+      final p = construirPendientes([a], [inspeccionDel('2026-12-28')], hoy, plazos: tabla).single;
       expect(p.fecha, DateTime(2026, 12, 28));
+      expect(p.fechaSugerida, isFalse);
       expect(cuandoToca(p, hoy), 'Planificada para el 28 dic 2026');
     });
 
-    test('la planificada el mismo día del último evento es válida', () {
-      final a = afectacion(deteccion: '2026-12-01', eventos: [tratamiento('2026-12-07')]);
-      expect(construirPendientes([a], [inspeccionDel('2026-12-07')], hoy).single.fecha, DateTime(2026, 12, 7));
+    test('una planificada entre el último evento y la sugerida no adelanta la reinspección', () {
+      final a = afectacion(deteccion: '2026-12-07', severidad: 'MODERADA', eventos: [tratamiento('2026-12-07')]);
+      final p = construirPendientes([a], [inspeccionDel('2026-12-10')], hoy, plazos: tabla).single;
+      expect(p.fecha, DateTime(2026, 12, 14), reason: '7 dic + 7 días de MODERADA');
     });
 
-    test('ninguna fecha mostrada es anterior al último evento, sea cual sea la planificada', () {
+    test('ninguna fecha mostrada es igual ni anterior al último evento, sea cual sea la planificada', () {
       for (final plan in ['2026-11-01', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-30']) {
-        final a = afectacion(deteccion: '2026-12-02', eventos: [tratamiento('2026-12-07')]);
-        final r = construirPendientes([a], [inspeccionDel(plan)], hoy);
+        final a = afectacion(deteccion: '2026-12-02', severidad: 'SEVERA', eventos: [tratamiento('2026-12-07')]);
+        final r = construirPendientes([a], [inspeccionDel(plan)], hoy, plazos: tabla);
         for (final p in r) {
-          expect(p.fecha!.isBefore(DateTime(2026, 12, 7)), isFalse, reason: 'planificada $plan');
+          expect(p.fecha!.isAfter(DateTime(2026, 12, 7)), isTrue, reason: 'planificada $plan');
         }
       }
     });
@@ -205,7 +218,7 @@ void main() {
         tratamiento('2026-10-15'),
         seguimiento('2026-10-25', 'CONTROLADA'),
       ]);
-      final r = resumenDeVida([a], hoy, fechaSiembra: '2026-10-01')!;
+      final r = resumenDeVida([a], hoy, fechaSiembra: '2026-10-01', fechaInicioRegistro: '2026-10-01')!;
       expect(r.tramos.map((t) => (t.estado, t.dias)).toList(), [
         (EstadoSanidad.sana, 9),
         (EstadoSanidad.porTratar, 5),
@@ -223,7 +236,7 @@ void main() {
     test('cuando se solapan manda el peor estado y no hay tramo sano en medio', () {
       final tratada = afectacion(id: 1, deteccion: '2026-11-01', eventos: [tratamiento('2026-11-03')]);
       final nueva = afectacion(id: 2, deteccion: '2026-11-10', estado: 'ABIERTA', nombre: 'Perforador', severidad: 'SEVERA');
-      final r = resumenDeVida([tratada, nueva], hoy, fechaSiembra: '2026-10-01')!;
+      final r = resumenDeVida([tratada, nueva], hoy, fechaSiembra: '2026-10-01', fechaInicioRegistro: '2026-10-01')!;
       expect(r.tramos.map((t) => t.estado).toList(), [
         EstadoSanidad.sana,
         EstadoSanidad.porTratar,
@@ -261,20 +274,20 @@ void main() {
       expect(describirVida(r), 'Vida de la planta: de 24 meses, siempre sana. Hoy está sana.');
     });
 
-    test('la barra en una frase: de 24 meses, 20 sana y 4 con afectaciones', () {
+    test('la barra en una frase: de 24 meses, 20 sana, 4 con afectaciones', () {
       // Sembrada hace 24 meses; 4 meses afectada (≈122 días) que terminaron hace poco.
       final a = afectacion(deteccion: '2026-08-01', estado: 'RESUELTA', eventos: [
         tratamiento('2026-08-02'),
         seguimiento('2026-12-01', 'CONTROLADA'),
       ]);
-      final r = resumenDeVida([a], hoy, fechaSiembra: '2024-12-22')!;
-      expect(describirVida(r), 'Vida de la planta: de 24 meses, 20 sana y 4 con afectaciones. Hoy está sana.');
+      final r = resumenDeVida([a], hoy, fechaSiembra: '2024-12-22', fechaInicioRegistro: '2024-12-22')!;
+      expect(describirVida(r), 'Vida de la planta: de 24 meses, 20 sana, 4 con afectaciones. Hoy está sana.');
     });
 
     test('vidas cortas se cuentan en días', () {
       final a = afectacion(deteccion: '2026-12-10', estado: 'ABIERTA');
-      final r = resumenDeVida([a], hoy, fechaSiembra: '2026-12-01')!;
-      expect(describirVida(r), 'Vida de la planta: de 22 días, 9 sana y 13 con afectaciones. Hoy sigue afectada.');
+      final r = resumenDeVida([a], hoy, fechaSiembra: '2026-12-01', fechaInicioRegistro: '2026-12-01')!;
+      expect(describirVida(r), 'Vida de la planta: de 22 días, 9 sana, 13 con afectaciones. Hoy sigue afectada.');
     });
   });
 }

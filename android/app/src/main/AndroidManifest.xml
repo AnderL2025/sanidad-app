@@ -3,7 +3,7 @@
     <!-- Micrófono del chat de Anona (dictar la pregunta con el reconocedor de voz del propio Android). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <application
-        android:label="sanidad_uleam"
+        android:label="AgroGestión · Sanidad"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">

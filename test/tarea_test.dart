@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart' show DateTimeRange;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanidad_uleam/models/afectacion_enfermedad.dart';
+import 'package:sanidad_uleam/models/plazos_reinspeccion.dart';
 import 'package:sanidad_uleam/models/insumo.dart';
 import 'package:sanidad_uleam/models/tarea.dart';
 import 'package:sanidad_uleam/utils/pendientes.dart';
@@ -139,6 +140,8 @@ void main() {
 
   group('construirPendientes', () {
     final hoy = DateTime(2026, 11, 20);
+    // Ronda final: los días salen de la tabla reinspeccion_dias (estas afectaciones son LEVE: 15 días).
+    const tabla = PlazosReinspeccion({'SEVERA': 3, 'MODERADA': 7, 'LEVE': 15});
     AfectacionEnfermedad a0({required int id, String estado = 'ABIERTA', String sev = 'LEVE', String fecha = '2026-10-01', List<Map<String, dynamic>> eventos = const []}) =>
         AfectacionEnfermedad.fromJson({'id': id, 'lote_id': 1, 'planta_id': id, 'estado': estado, 'severidad': sev, 'fecha_deteccion': fecha, 'eventos': eventos});
     Map<String, dynamic> trat(String f) => {'id': 1, 'tipo_evento': 'TRATAMIENTO', 'fecha': f};
@@ -149,17 +152,17 @@ void main() {
         a0(id: 1, sev: 'LEVE', fecha: '2026-09-01'),
         a0(id: 2, sev: 'SEVERA', fecha: '2026-10-05'),
         a0(id: 3, sev: 'SEVERA', fecha: '2026-10-01'),
-      ], const [], hoy);
+      ], const [], hoy, plazos: tabla);
       expect(r.map((i) => i.afectacion.registroId), [3, 2, 1]);
     });
 
     Map<String, dynamic> seg(String f, [String r = 'MEJORO']) => {'id': 2, 'tipo_evento': 'SEGUIMIENTO', 'fecha': f, 'resultado': r};
 
-    test('tratada y sin reinspección: siempre aparece, con fecha sugerida de 15 días', () {
+    test('tratada y sin reinspección: siempre aparece, con fecha sugerida de 15 días (LEVE en la tabla)', () {
       final r = construirPendientes([
         a0(id: 1, estado: 'EN_SEGUIMIENTO', eventos: [trat('2026-11-01')]), // vencida el 16/11
         a0(id: 2, estado: 'EN_SEGUIMIENTO', eventos: [trat('2026-11-10')]), // sugerida para el 25/11
-      ], const [], hoy);
+      ], const [], hoy, plazos: tabla);
       expect(r.map((i) => i.afectacion.registroId), [1, 2]);
       expect(r.every((i) => i.fechaSugerida), isTrue);
       expect(r.last.fecha, DateTime(2026, 11, 25));
@@ -167,31 +170,31 @@ void main() {
 
     test('finalizar la labor no la saca de la lista: solo un SEGUIMIENTO lo hace', () {
       final tratada = a0(id: 1, estado: 'EN_SEGUIMIENTO', eventos: [trat('2026-11-10')]);
-      final conLabor = construirPendientes([tratada], [labor('Inspeccion Fitosanitaria', 1, fin: '2026-11-18')], hoy);
-      final laborFinalizada = construirPendientes([tratada], const [], hoy); // la labor ya no llega en mis-tareas
+      final conLabor = construirPendientes([tratada], [labor('Inspeccion Fitosanitaria', 1, fin: '2026-11-28')], hoy, plazos: tabla);
+      final laborFinalizada = construirPendientes([tratada], const [], hoy, plazos: tabla); // la labor ya no llega en mis-tareas
       expect(conLabor.single.fechaSugerida, isFalse);
       expect(laborFinalizada.single.afectacion.registroId, 1);
       expect(laborFinalizada.single.fechaSugerida, isTrue);
       final reinspeccionada = a0(id: 1, estado: 'EN_SEGUIMIENTO', eventos: [trat('2026-11-10'), seg('2026-11-18')]);
-      expect(construirPendientes([reinspeccionada], const [], hoy), isEmpty);
+      expect(construirPendientes([reinspeccionada], const [], hoy, plazos: tabla), isEmpty);
     });
 
     test('reinspeccionada sin cerrar: vuelve a aparecer cuando vence la siguiente', () {
-      expect(construirPendientes([a0(id: 1, estado: 'EN_SEGUIMIENTO', eventos: [trat('2026-10-01'), seg('2026-11-01')])], const [], hoy), hasLength(1));
-      expect(construirPendientes([a0(id: 1, estado: 'EN_SEGUIMIENTO', eventos: [trat('2026-10-01'), seg('2026-11-10')])], const [], hoy), isEmpty);
+      expect(construirPendientes([a0(id: 1, estado: 'EN_SEGUIMIENTO', eventos: [trat('2026-10-01'), seg('2026-11-01')])], const [], hoy, plazos: tabla), hasLength(1));
+      expect(construirPendientes([a0(id: 1, estado: 'EN_SEGUIMIENTO', eventos: [trat('2026-10-01'), seg('2026-11-10')])], const [], hoy, plazos: tabla), isEmpty);
     });
 
     test('un seguimiento anulado no cuenta', () {
       final a = a0(id: 1, estado: 'EN_SEGUIMIENTO', eventos: [trat('2026-11-10'), {...seg('2026-11-18'), 'estado': 'ANULADO'}]);
-      expect(construirPendientes([a], const [], hoy), hasLength(1));
+      expect(construirPendientes([a], const [], hoy, plazos: tabla), hasLength(1));
     });
 
-    test('una labor de reinspección planificada manda sobre la fecha sugerida', () {
-      final tratada = a0(id: 1, estado: 'EN_SEGUIMIENTO', eventos: [trat('2026-11-10')]);
-      final r = construirPendientes([tratada], [labor('Inspeccion Fitosanitaria', 1, fin: '2026-11-18')], hoy);
-      expect(r.single.fechaSugerida, isFalse);
-      expect(r.single.fecha, DateTime(2026, 11, 18));
-      expect(construirPendientes([tratada], [labor('Inspeccion Fitosanitaria', 1, fin: '2026-12-01')], hoy).single.fecha, DateTime(2026, 12, 1));
+    test('una labor de reinspección planificada manda sobre la fecha sugerida solo si es posterior', () {
+      final tratada = a0(id: 1, estado: 'EN_SEGUIMIENTO', eventos: [trat('2026-11-10')]); // sugerida: 25 nov
+      final r = construirPendientes([tratada], [labor('Inspeccion Fitosanitaria', 1, fin: '2026-11-18')], hoy, plazos: tabla);
+      expect(r.single.fechaSugerida, isTrue, reason: 'el 18 nov es antes que la sugerida: no adelanta la reinspección');
+      expect(r.single.fecha, DateTime(2026, 11, 25));
+      expect(construirPendientes([tratada], [labor('Inspeccion Fitosanitaria', 1, fin: '2026-12-01')], hoy, plazos: tabla).single.fecha, DateTime(2026, 12, 1));
     });
 
     test('solo enlaza la labor del tipo y la planta correctos; las resueltas no salen', () {

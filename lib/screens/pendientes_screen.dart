@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/estado_sanidad.dart';
+import '../models/plazos_reinspeccion.dart';
 import '../models/registro_pendiente.dart';
 import '../models/severidad.dart';
 import '../models/tarea.dart';
@@ -61,11 +62,14 @@ class _PendientesScreenState extends State<PendientesScreen> {
         return const <TareaSanidad>[];
       }),
       _sanidad.obtenerPendientes().catchError((Object _) => const <RegistroPendiente>[]),
+      // Plazos por severidad: sin ellos (nunca descargados) las reinspecciones quedan «sin plazo definido».
+      _sanidad.plazosReinspeccion().catchError((Object e) => e is SinCopiaLocal ? null : throw e),
     ]);
     return construirPendientes(
       r[0] as List<AfectacionEnfermedad>,
       r[1] as List<TareaSanidad>,
       hoyEcuador(),
+      plazos: r[3] as PlazosReinspeccion?,
       enCola: r[2] as List<RegistroPendiente>,
     );
   }
@@ -95,7 +99,12 @@ class _PendientesScreenState extends State<PendientesScreen> {
   /// Lleva el listado hasta las reinspecciones cuando se toca el aviso de arriba.
   void _irAReinspecciones() {
     final ctx = _claveReinspecciones.currentContext;
-    if (ctx != null) Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 320), curve: Curves.easeOut, alignment: 0.08);
+    // Sin animación si el teléfono pide reducir movimiento.
+    final quieto = MediaQuery.disableAnimationsOf(context);
+    if (ctx != null) {
+      Scrollable.ensureVisible(ctx,
+          duration: quieto ? Duration.zero : const Duration(milliseconds: 320), curve: Curves.easeOut, alignment: 0.08);
+    }
   }
 
   @override
@@ -225,9 +234,9 @@ class _AvisoReinspecciones extends StatelessWidget {
         padding: const EdgeInsets.only(top: 12),
         child: Material(
           color: EstadoSanidad.enSeguimiento.fondo,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(AppForma.tarjeta),
           child: InkWell(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(AppForma.tarjeta),
             onTap: onTocar,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),

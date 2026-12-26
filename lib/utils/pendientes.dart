@@ -1,5 +1,5 @@
-import '../config/sanidad_config.dart';
 import '../models/afectacion_enfermedad.dart';
+import '../models/plazos_reinspeccion.dart';
 import '../models/registro_pendiente.dart';
 import '../models/tarea.dart';
 import 'fecha.dart';
@@ -14,9 +14,15 @@ class ItemPendiente {
   final TipoPendiente tipo;
   final AfectacionEnfermedad afectacion;
   final TareaSanidad? labor; // labor asignada que permite registrarlo
-  final DateTime? fecha; // cuándo toca o tocaba la reinspección
+  final DateTime? fecha; // cuándo toca o tocaba la reinspección (null: sin plazo definido)
   final bool fechaSugerida; // calculada por la app, no planificada por el docente
 }
+
+/// Severidad actual: la de la vista del servidor; sin ella (copia local antigua), la del último evento que la informó.
+String? severidadActual(AfectacionEnfermedad a) =>
+    a.severidad ??
+    eventosEnOrden(a).reversed.map((e) => e.severidad).whereType<String>().firstOrNull ??
+    a.severidadInicial;
 
 const _ordenSeveridad = {'SEVERA': 0, 'MODERADA': 1, 'LEVE': 2};
 
@@ -36,19 +42,17 @@ bool guardadoEnCola(List<RegistroPendiente> cola, AfectacionEnfermedad a, Operac
 /// Lista priorizada. El estado de cada afectación viene de la vista del servidor: aquí solo se ordena.
 ///
 /// Reinspecciones: solo un SEGUIMIENTO saca una afectación de la lista; finalizar una labor no basta.
-///  - Tratada y sin seguimiento posterior: siempre aparece, con la fecha de su labor de reinspección
-///    o, si no hay, el tratamiento más los días sugeridos.
-///  - Ya reinspeccionada sin cerrarse (mejoró, sin cambios, empeoró): vuelve a aparecer cuando
-///    vence la siguiente, contada desde ese último seguimiento.
+///  - Tratada y sin seguimiento posterior: siempre aparece.
+///  - Ya reinspeccionada sin cerrarse (mejoró, sin cambios, empeoró): vuelve a aparecer cuando vence la siguiente.
 ///
-/// La fecha planificada por el docente manda sobre la sugerencia de la app, pero solo mientras esté
-/// sin atender: una vez reinspeccionada en esa fecha o después, se vuelve a contar desde el último
-/// seguimiento (DEF-27).
+/// Cuándo toca (ronda final): el último evento más los días que la tabla `reinspeccion_dias` da para la severidad
+/// ACTUAL ([plazos]). Una labor de reinspección planificada solo cambia esa fecha si es posterior, y mientras esté sin
+/// atender (DEF-27). Sin tabla descargada no se inventa un número: la reinspección queda sin plazo definido.
 List<ItemPendiente> construirPendientes(
   List<AfectacionEnfermedad> afectaciones,
   List<TareaSanidad> labores,
   DateTime hoy, {
-  int diasReinspeccion = SanidadConfig.diasReinspeccionSugeridos,
+  PlazosReinspeccion? plazos,
   List<RegistroPendiente> enCola = const [],
 }) {
   final porTratar = <ItemPendiente>[];
@@ -69,11 +73,6 @@ List<ItemPendiente> construirPendientes(
       final iTratamiento = ev.lastIndexWhere((e) => e.esTratamiento);
       final iSeguimiento = ev.lastIndexWhere((e) => !e.esTratamiento);
       final faltaTrasTratamiento = iTratamiento >= 0 && iSeguimiento < iTratamiento;
-      final base = parseFecha(faltaTrasTratamiento
-          ? ev[iTratamiento].fecha
-          : iSeguimiento >= 0
-              ? ev[iSeguimiento].fecha
-              : (a.fechaUltimoEvento ?? a.fechaDeteccion));
       // DEF-27 (pruebas en teléfono del 07/12): una afectación reinspeccionada hoy seguía saliendo como vencida
       // en la fecha de su labor, mientras la pantalla de la labor decía que ya estaba hecha. La fecha del
       // docente manda, pero solo mientras nadie la haya atendido: si la última reinspección es de esa fecha o
@@ -81,21 +80,25 @@ List<ItemPendiente> construirPendientes(
       final ultimaReinspeccion = !faltaTrasTratamiento && iSeguimiento >= 0 ? parseFecha(ev[iSeguimiento].fecha) : null;
       final planificadaPendiente =
           planificada != null && (ultimaReinspeccion == null || ultimaReinspeccion.isBefore(planificada)) ? planificada : null;
-      // Error del teléfono (22/12): «Mancha blanca de la hoja», detectada y tratada el 7 dic en una labor planificada
-      // para el 5 dic, salía «Atrasada 17 días · desde el 5 dic», una fecha anterior a la propia detección. La fecha
-      // que se muestra nunca es anterior al último evento: si la planificada lo es, se usa la de ese evento.
+      // Errores del teléfono (22/12 y 26/12): «Mancha blanca de la hoja», severa, tratada el 7 dic en una labor
+      // planificada para el 5 dic (o para el mismo 7), salía «Atrasada … desde el 5 dic» o «desde el 7 dic»: una
+      // fecha anterior o igual al último evento. Ahora la fecha es el último evento más el plazo de su severidad, y
+      // la planificada solo manda si cae después. Nunca es el mismo día del último evento ni uno anterior.
       final ultimoEvento = _masReciente([
         parseFecha(a.fechaDeteccion),
         parseFecha(a.fechaUltimoEvento),
         for (final e in ev) parseFecha(e.fecha),
       ]);
-      final planificadaValida = planificadaPendiente == null || ultimoEvento == null || !planificadaPendiente.isBefore(ultimoEvento)
-          ? planificadaPendiente
-          : ultimoEvento;
-      final fecha = planificadaValida ?? base?.add(Duration(days: diasReinspeccion)) ?? hoy;
-      if (!faltaTrasTratamiento && fecha.isAfter(hoy)) continue; // la siguiente aún no vence
+      final dias = plazos?.dias(severidadActual(a));
+      final sugerida = ultimoEvento == null || dias == null ? null : ultimoEvento.add(Duration(days: dias < 1 ? 1 : dias));
+      final limite = sugerida ?? ultimoEvento; // la planificada tiene que ser posterior a esto
+      final planificadaGana =
+          planificadaPendiente != null && (limite == null || _dia(planificadaPendiente).isAfter(_dia(limite)));
+      final fecha = planificadaGana ? planificadaPendiente : sugerida;
+      // Sin plazo conocido y ya reinspeccionada: no se sabe cuándo toca la siguiente, así que no se pide todavía.
+      if (!faltaTrasTratamiento && (fecha == null || fecha.isAfter(hoy))) continue; // la siguiente aún no vence
       reinspecciones.add(ItemPendiente(
-          tipo: TipoPendiente.reinspeccion, afectacion: a, labor: labor, fecha: fecha, fechaSugerida: planificadaPendiente == null));
+          tipo: TipoPendiente.reinspeccion, afectacion: a, labor: labor, fecha: fecha, fechaSugerida: !planificadaGana));
     }
   }
 
@@ -103,7 +106,12 @@ List<ItemPendiente> construirPendientes(
     final c = (_ordenSeveridad[x.afectacion.severidad] ?? 3).compareTo(_ordenSeveridad[y.afectacion.severidad] ?? 3);
     return c != 0 ? c : (x.afectacion.fechaDeteccion ?? '').compareTo(y.afectacion.fechaDeteccion ?? '');
   });
-  reinspecciones.sort((x, y) => x.fecha!.compareTo(y.fecha!));
+  // Las que no tienen plazo van al final: no se sabe cuándo tocan.
+  reinspecciones.sort((x, y) => x.fecha == null
+      ? (y.fecha == null ? 0 : 1)
+      : y.fecha == null
+          ? -1
+          : x.fecha!.compareTo(y.fecha!));
   return [...porTratar, ...reinspecciones];
 }
 
@@ -129,7 +137,7 @@ int diasDeAtraso(ItemPendiente i, DateTime hoy) {
 /// tocaba ya o no. Lo primero es cuánto se ha pasado; la fecha del docente y la que propone la app se dicen
 /// distinto, para que se sepa de dónde sale.
 String cuandoToca(ItemPendiente i, DateTime hoy) {
-  if (i.fecha == null) return 'Toca hoy'; // sin fecha no se espera: se muestra como lo más inmediato
+  if (i.fecha == null) return 'Sin plazo definido'; // no hay días de reinspección descargados para su severidad
   final dias = diasDeAtraso(i, hoy);
   final fecha = fechaCortaDt(i.fecha!);
   if (dias > 0) return 'Atrasada ${dias == 1 ? '1 día' : '$dias días'} · desde el $fecha';

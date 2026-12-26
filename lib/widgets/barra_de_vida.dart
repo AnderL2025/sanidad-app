@@ -4,8 +4,9 @@ import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
 import '../utils/linea_de_vida.dart';
 
-/// La vida de la planta de un vistazo: una barra de la siembra a hoy, verde mientras estuvo sin afectaciones y
-/// con el color de su estado mientras estuvo afectada, con una marca por cada detección. Debajo, tres cifras.
+/// La vida de la planta de un vistazo: una barra de la siembra a hoy, gris mientras el sistema aún no registraba,
+/// verde mientras estuvo sin afectaciones y con el color de su estado mientras estuvo afectada, con una marca por
+/// cada detección. Debajo, tres cifras.
 ///
 /// No depende solo del color: los tramos afectados llevan trama (rayas si estaban por tratar, puntos si estaban
 /// en seguimiento), cada detección tiene su marca y la leyenda dice qué es cada cosa. El lector de pantalla
@@ -32,7 +33,8 @@ class BarraDeVida extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = resumen;
-    final estados = {for (final t in r.tramos) t.estado};
+    final estados = {for (final t in r.tramos) if (!t.sinRegistros) t.estado};
+    final haySinRegistros = r.diasSinRegistros > 0;
     final barra = LayoutBuilder(
       builder: (context, c) => GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -56,7 +58,7 @@ class BarraDeVida extends StatelessWidget {
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(
               child: Text(
-                '${r.desdeSiembra ? 'Siembra' : 'Primera detección'} · ${fechaCortaDt(r.inicio)}',
+                '${r.desdeSiembra ? 'Siembra' : (r.desdeInicioRegistro ? 'Inicio de registros' : 'Primera detección')} · ${fechaCortaDt(r.inicio)}',
                 style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
               ),
             ),
@@ -64,6 +66,7 @@ class BarraDeVida extends StatelessWidget {
           ]),
           const SizedBox(height: 6),
           Wrap(spacing: 12, runSpacing: 4, children: [
+            if (haySinRegistros) const _LeyendaSinRegistros(),
             for (final e in [EstadoSanidad.sana, EstadoSanidad.porTratar, EstadoSanidad.enSeguimiento])
               if (estados.contains(e)) _Leyenda(estado: e),
             if (r.detecciones.isNotEmpty) const _LeyendaDeteccion(),
@@ -71,21 +74,24 @@ class BarraDeVida extends StatelessWidget {
         ]),
       ),
       const SizedBox(height: 10),
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _TresCifras(cifras: [
         _Cifra(
           valor: '${r.afectaciones}',
           etiqueta: r.afectaciones == 1 ? 'Afectación' : 'Afectaciones',
         ),
-        const SizedBox(width: 8),
         _Cifra(
-          valor: r.diasSana == null ? 'Afectada' : (r.diasSana == 0 ? 'Desde hoy' : '${r.diasSana} ${r.diasSana == 1 ? 'día' : 'días'}'),
+          valor: r.diasSana == null
+              ? (r.tramos.last.sinRegistros ? '—' : 'Afectada')
+              : (r.diasSana == 0 ? 'Desde hoy' : '${r.diasSana} ${r.diasSana == 1 ? 'día' : 'días'}'),
           etiqueta: r.diasSana == null ? 'Hoy' : 'Lleva sana',
-          color: r.diasSana == null ? EstadoSanidad.porTratar.color : EstadoSanidad.sana.color,
+          color: r.diasSana == null
+              ? (r.tramos.last.sinRegistros ? AppColors.textMuted : EstadoSanidad.porTratar.color)
+              : EstadoSanidad.sana.color,
         ),
-        const SizedBox(width: 8),
         _Cifra(
           valor: r.masGrave?.etiqueta ?? '—',
-          etiqueta: r.masGraveNombre == null ? 'La más grave' : 'La más grave: ${r.masGraveNombre}',
+          etiqueta: 'La más grave',
+          detalle: r.masGraveNombre,
         ),
       ]),
     ]);
@@ -110,7 +116,12 @@ class _PintorBarra extends CustomPainter {
     var x = 0.0;
     for (final t in r.tramos) {
       final w = t.dias / total * size.width;
-      pintarTramo(canvas, Rect.fromLTWH(x, barra.top, w, barra.height), t.estado);
+      final rect = Rect.fromLTWH(x, barra.top, w, barra.height);
+      if (t.sinRegistros) {
+        canvas.drawRect(rect, Paint()..color = colorSinRegistros);
+      } else {
+        pintarTramo(canvas, rect, t.estado);
+      }
       x += w;
     }
     canvas.restore();
@@ -135,6 +146,9 @@ class _PintorBarra extends CustomPainter {
   @override
   bool shouldRepaint(_PintorBarra old) => old.r != r;
 }
+
+/// Gris de lo que pasó antes de que el sistema registrara: no se sabe si estuvo sana o afectada.
+const colorSinRegistros = Color(0xFFD1D5DB);
 
 /// Color y trama de un estado. La usan la barra y la leyenda, para que se lean igual.
 void pintarTramo(Canvas canvas, Rect rect, EstadoSanidad e) {
@@ -192,6 +206,21 @@ class _Leyenda extends StatelessWidget {
       ]);
 }
 
+class _LeyendaSinRegistros extends StatelessWidget {
+  const _LeyendaSinRegistros();
+
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          width: 18,
+          height: 12,
+          decoration: BoxDecoration(color: colorSinRegistros, borderRadius: BorderRadius.circular(3)),
+        ),
+        const SizedBox(width: 6),
+        const Flexible(child: Text('Sin registros', style: TextStyle(fontSize: 11.5))),
+      ]);
+}
+
 class _LeyendaDeteccion extends StatelessWidget {
   const _LeyendaDeteccion();
 
@@ -202,22 +231,51 @@ class _LeyendaDeteccion extends StatelessWidget {
       ]);
 }
 
-/// Una de las tres cifras. Sin límite de líneas: con la letra grande del sistema, el texto baja en vez de cortarse.
+/// Las tres cifras. Ronda final: «La más grave: Pudriciones fungosas postcosecha del fruto» no cabía en un tercio
+/// del ancho y estiraba su tarjeta más que las otras dos. Ahora el nombre va en su propia línea; si cada tercio queda
+/// angosto para el tamaño de letra del sistema, las tres se apilan a lo ancho, y en fila tienen la misma altura.
+class _TresCifras extends StatelessWidget {
+  const _TresCifras({required this.cifras});
+  final List<_Cifra> cifras;
+
+  @override
+  Widget build(BuildContext context) {
+    final escala = MediaQuery.textScalerOf(context).scale(1);
+    return LayoutBuilder(builder: (context, c) {
+      final tercio = (c.maxWidth - 16) / 3;
+      if (tercio < 104 * escala) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (var i = 0; i < cifras.length; i++) ...[if (i > 0) const SizedBox(height: 8), cifras[i]],
+        ]);
+      }
+      return IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (var i = 0; i < cifras.length; i++) ...[if (i > 0) const SizedBox(width: 8), Expanded(child: cifras[i])],
+        ]),
+      );
+    });
+  }
+}
+
+/// Una cifra: el valor grande arriba y lo que es debajo. Sin límite de líneas: con la letra grande del sistema,
+/// el texto baja en vez de cortarse.
 class _Cifra extends StatelessWidget {
-  const _Cifra({required this.valor, required this.etiqueta, this.color = AppColors.primary});
+  const _Cifra({required this.valor, required this.etiqueta, this.detalle, this.color = AppColors.primary});
   final String valor;
   final String etiqueta;
+  final String? detalle; // p. ej. el nombre de la afectación más grave
   final Color color;
 
   @override
-  Widget build(BuildContext context) => Expanded(
-        child: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(valor, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color)),
-            Text(etiqueta, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted, height: 1.25)),
-          ]),
-        ),
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppForma.casilla), border: Border.all(color: AppColors.border)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(valor, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: color, height: 1.15)),
+          const SizedBox(height: 2),
+          Text(etiqueta, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted, height: 1.25)),
+          if (detalle != null)
+            Text(detalle!, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, height: 1.25)),
+        ]),
       );
 }

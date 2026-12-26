@@ -122,15 +122,17 @@ class _TarjetaTarea extends StatelessWidget {
             ? (t.plantas.first.codigo == null ? 'Una planta' : etiquetaPlantaCorta(t.plantas.first.codigo))
             : '${t.plantas.length} plantas';
     final fecha = t.fechaFin ?? t.fechaInicio;
-    return Material(
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(AppForma.tarjeta), boxShadow: AppForma.sombra),
+      child: Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(AppForma.tarjeta),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppForma.tarjeta),
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.border)),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(AppForma.tarjeta), border: Border.all(color: AppColors.border)),
           child: Row(children: [
             Container(
               width: 46,
@@ -165,6 +167,7 @@ class _TarjetaTarea extends StatelessWidget {
             const Icon(Icons.chevron_right, color: AppColors.textMuted),
           ]),
         ),
+      ),
       ),
     );
   }

@@ -26,6 +26,18 @@ class AppColors {
   static const dangerSoft = Color(0xFFFEF2F2);
 }
 
+/// Esquinas y sombra de las tarjetas. Ronda final: en el inicio convivían 14, 16 y 22 y unas tarjetas tenían sombra
+/// y otras no. Las tarjetas usan [tarjeta]; las casillas y cifras dentro de una pantalla, [casilla].
+class AppForma {
+  AppForma._();
+
+  static const double tarjeta = 16;
+  static const double casilla = 12;
+
+  /// Sombra suave y corta, teñida del verde principal: separa la tarjeta del fondo sin ensuciarla.
+  static const sombra = [BoxShadow(color: Color(0x141B4332), blurRadius: 14, offset: Offset(0, 4))];
+}
+
 ThemeData buildAppTheme() {
   final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
   return ThemeData(

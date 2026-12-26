@@ -40,17 +40,26 @@ class _CatalogoResumenCardState extends State<CatalogoResumenCard> {
     if (mounted) setState(() => _conteos = CatalogoService.instance.conteos());
   }
 
+  /// Una cifra: el valor grande arriba y lo que es debajo, con su ícono. Ronda final: antes el ícono iba primero y
+  /// el número quedaba en medio, sin jerarquía.
   Widget _stat(IconData icono, String valor, String etiqueta) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-        child: Column(children: [
-          Icon(icono, color: Colors.white70, size: 16),
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(AppForma.casilla)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(valor, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, height: 1.1)),
           const SizedBox(height: 4),
-          Text(valor, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
           // FittedBox: «Tratamientos» cabe en un tercio del ancho aunque la letra del sistema sea grande.
-          FittedBox(fit: BoxFit.scaleDown, child: Text(etiqueta, style: const TextStyle(color: Colors.white70, fontSize: 10.5))),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icono, color: Colors.white70, size: 13),
+              const SizedBox(width: 4),
+              Text(etiqueta, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+            ]),
+          ),
         ]),
       ),
     );
@@ -68,7 +77,8 @@ class _CatalogoResumenCardState extends State<CatalogoResumenCard> {
         return Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(AppForma.tarjeta),
+            boxShadow: AppForma.sombra,
             gradient: const LinearGradient(
               colors: [AppColors.primary, AppColors.primaryLight],
               begin: Alignment.topLeft,

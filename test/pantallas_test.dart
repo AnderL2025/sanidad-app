@@ -78,6 +78,7 @@ class Servidor {
   bool sanidadCaida = false; // el backend de Sanidad no responde
   bool sinLaborDeTratamiento = false; // DEF-23: mis-tareas sin la labor de tratamiento 56
   Map<String, dynamic>? tarea39; // GET /agronomia/tareas/39 (null = 404, como un ERP que no responde ese dato)
+  List<Map<String, dynamic>>? plazos; // GET /fitosanitario/reinspeccion-dias (null = 404, servidor anterior)
 
   http.Response _json(dynamic d, [int c = 200]) => http.Response.bytes(utf8.encode(jsonEncode(d)), c, headers: {'content-type': 'application/json; charset=utf-8'});
 
@@ -117,6 +118,7 @@ class Servidor {
     }
     if (ruta.endsWith('/tareas/39') && tarea39 != null) return _json(tarea39);
     if (ruta.endsWith('/resumen')) return _json({'lotes': [], 'plantas': []});
+    if (ruta.endsWith('/fitosanitario/reinspeccion-dias') && plazos != null) return _json(plazos);
     if (ruta.endsWith('/catalogo/enfermedades')) {
       return _json([
         {'id': 1, 'codigo': 'antracnosis', 'nombreComun': 'Antracnosis', 'nombreCientifico': 'Colletotrichum', 'nivelImportancia': 'Alto'},

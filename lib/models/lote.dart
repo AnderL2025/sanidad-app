@@ -13,6 +13,7 @@ class Lote {
   final int totalPlagas;
   final String? ultimaPlaga;
   final int afectacionesActivas; // abiertas o en seguimiento
+  final String? fechaInicioRegistro; // YYYY-MM-DD: desde cuándo el sistema lleva el historial del lote (null si no llega)
 
   Lote({
     required this.id,
@@ -28,6 +29,7 @@ class Lote {
     this.totalPlagas = 0,
     this.ultimaPlaga,
     this.afectacionesActivas = 0,
+    this.fechaInicioRegistro,
   });
 
   /// Acepta los nombres del ERP (snake_case) y los de la versión anterior (camelCase).
@@ -47,6 +49,7 @@ class Lote {
       totalPlagas: (j['totalPlagas'] as num?)?.toInt() ?? 0,
       ultimaPlaga: j['ultimaPlaga'] as String?,
       afectacionesActivas: (j['afectacionesActivas'] as num?)?.toInt() ?? 0,
+      fechaInicioRegistro: (j['fecha_inicio_registro'] ?? j['fechaInicioRegistro'])?.toString(),
     );
   }
 }

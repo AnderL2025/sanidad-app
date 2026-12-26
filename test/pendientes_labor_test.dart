@@ -8,6 +8,7 @@ import 'package:sanidad_uleam/models/lote.dart';
 import 'package:sanidad_uleam/models/planta.dart';
 import 'package:sanidad_uleam/models/registro_pendiente.dart';
 import 'package:sanidad_uleam/screens/enfermedad_planta_screen.dart';
+import 'package:sanidad_uleam/screens/home_screen.dart';
 import 'package:sanidad_uleam/screens/mis_tareas_screen.dart';
 import 'package:sanidad_uleam/screens/planta_detalle_screen.dart';
 import 'package:sanidad_uleam/screens/registrar_tratamiento_screen.dart';
@@ -383,13 +384,15 @@ void main() {
       final s = Servidor()..afectaciones = historia();
       await abrir(t, s, ficha());
       expect(find.byType(BarraDeVida), findsOneWidget);
-      expect(find.bySemanticsLabel(RegExp(r'^Vida de la planta: de \d+ meses, \d+ sana y \d+ con afectaciones\. Hoy sigue afectada\.$')), findsOneWidget);
+      // Ronda final: sin fecha de inicio del lote, los registros empiezan con la primera detección (1 feb 2025).
+      expect(find.bySemanticsLabel(RegExp(r'^Vida de la planta: de \d+ meses, 1 sin registros, \d+ sana, \d+ con afectaciones\. Hoy sigue afectada\.$')), findsOneWidget);
       Finder enLaBarra(String x) => find.descendant(of: find.byType(BarraDeVida), matching: find.text(x));
       expect(enLaBarra('5'), findsOneWidget, reason: 'cinco afectaciones');
       expect(find.text('5'), findsOneWidget, reason: 'ya no se repite en las casillas de la planta');
       expect(enLaBarra('Afectada'), findsOneWidget, reason: 'hoy no lleva días sana');
       expect(enLaBarra('Severa'), findsOneWidget);
-      expect(enLaBarra('La más grave: Antracnosis'), findsOneWidget);
+      expect(enLaBarra('La más grave'), findsOneWidget);
+      expect(enLaBarra('Antracnosis'), findsOneWidget, reason: 'el nombre en su propia línea, no pegado a la etiqueta');
       expect(t.getTopLeft(find.byType(BarraDeVida)).dy, lessThan(t.getTopLeft(find.text('Lo que le ha pasado a esta planta, del primer registro al último. Toca un paso para ver su ficha.')).dy));
       expect(capitulo.hitTestable(), findsNothing);
       await tocarFinalDeLaBarra(t);
@@ -448,6 +451,86 @@ void main() {
       expect(find.byType(EnfermedadPlantaScreen), findsNothing);
     });
   });
+
+  group('Ronda final · pantallas', () {
+    Widget fichaConInicio() => PlantaDetalleScreen(
+          planta: Planta.fromJson({'id': 16, 'lote_id': 1, 'codigo_planta': 'T001-L1-F03C04', 'fecha_siembra': '2024-03-15'}),
+          lote: Lote.fromJson({'id': 1, 'codigo_lote': 'T001-L1', 'nombre_lote': 'Lote 1', 'fecha_inicio_registro': '2026-11-24'}),
+        );
+    List<Map<String, dynamic>> conNombreLargo() => [
+          {...afectacionTratada(), 'nombre': 'Pudriciones fungosas postcosecha del fruto', 'fecha_deteccion': '2026-12-01'},
+        ];
+
+    testWidgets('6: la barra pinta «Sin registros» y la línea dice cuándo empieza a registrar', (t) async {
+      final s = Servidor()..afectaciones = conNombreLargo();
+      await abrir(t, s, fichaConInicio());
+      Finder enLaBarra(String x) => find.descendant(of: find.byType(BarraDeVida), matching: find.text(x));
+      expect(enLaBarra('Sin registros'), findsOneWidget, reason: 'leyenda del tramo gris');
+      expect(find.bySemanticsLabel(RegExp(r'^Vida de la planta: de \d+ meses, \d+ sin registros, \d+ con afectaciones\.')), findsOneWidget);
+      await tocar(t, find.text('El sistema empieza a registrar'));
+      expect(find.text('El sistema empieza a registrar'), findsOneWidget);
+    });
+
+    for (final escala in [1.0, 2.0]) {
+      testWidgets('11: «Pudriciones fungosas postcosecha del fruto» cabe en su cifra (letra al ${(escala * 100).round()} %)', (t) async {
+        t.platformDispatcher.textScaleFactorTestValue = escala;
+        addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+        final s = Servidor()..afectaciones = conNombreLargo();
+        await abrir(t, s, fichaConInicio());
+        expect(t.takeException(), isNull, reason: 'sin desbordes');
+        final nombre = find.descendant(of: find.byType(BarraDeVida), matching: find.text('Pudriciones fungosas postcosecha del fruto'));
+        expect(nombre, findsOneWidget);
+        final barra = t.getRect(find.byType(BarraDeVida));
+        final r = t.getRect(nombre);
+        expect(r.left >= barra.left && r.right <= barra.right, isTrue, reason: 'el nombre queda dentro de la barra de vida');
+      });
+    }
+
+    testWidgets('1: sin la tabla de plazos (servidor anterior o nunca descargada), Pendientes dice «Sin plazo definido»', (t) async {
+      final s = Servidor()..afectaciones = [afectacionTratada()];
+      await abrir(t, s, const PendientesScreen());
+      expect(find.textContaining('Sin plazo definido'), findsOneWidget);
+    });
+
+    testWidgets('1: con la tabla del servidor, la fecha sale de su severidad', (t) async {
+      final s = Servidor()
+        ..plazos = [
+          {'severidad': 'SEVERA', 'dias': 3},
+          {'severidad': 'MODERADA', 'dias': 7},
+          {'severidad': 'LEVE', 'dias': 15},
+        ]
+        ..afectaciones = [
+          {
+            ...afectacionTratada(),
+            'eventos': [
+              {'id': 8, 'tipo_evento': 'TRATAMIENTO', 'tarea_id': 56, 'insumo_id': 5, 'estado': 'REGISTRADO', 'fecha': '2026-12-07'},
+            ],
+          },
+        ];
+      await abrir(t, s, const PendientesScreen());
+      expect(find.textContaining('Sin plazo definido'), findsNothing);
+      expect(find.textContaining('10 dic 2026'), findsOneWidget, reason: 'SEVERA tratada el 7 dic: 3 días después');
+    });
+
+    testWidgets('7 y 8: el inicio dice «AgroGestión» arriba y «Sanidad» abajo, con el logo a la izquierda', (t) async {
+      await abrir(t, Servidor(), const HomeScreen());
+      final arriba = find.text('AgroGestión');
+      final abajo = find.text('Sanidad');
+      expect(arriba, findsOneWidget);
+      expect(abajo, findsOneWidget);
+      expect(find.text('ULEAM EL CARMEN'), findsNothing);
+      expect(find.textContaining('ULEAM'), findsNothing, reason: 'la institución no se usa como nombre del producto');
+      expect(t.widget<Text>(abajo).style?.fontSize, 18);
+      expect(t.widget<Text>(abajo).style?.fontWeight, FontWeight.w700);
+      final logo = find.byWidgetPredicate((w) => w is Image && w.image is AssetImage && (w.image as AssetImage).assetName == 'assets/Logo.png');
+      expect(logo, findsOneWidget);
+      expect(t.getRect(logo).right, lessThan(t.getRect(arriba).left), reason: 'el logo va a la izquierda del título');
+      final centroTitulo = (t.getRect(arriba).top + t.getRect(abajo).bottom) / 2;
+      expect((t.getRect(logo).center.dy - centroTitulo).abs(), lessThan(4), reason: 'alineado con el texto');
+      expect(find.bySemanticsLabel('AgroGestión · Sanidad'), findsOneWidget);
+    });
+  });
+
 }
 
 /// Labor de inspección solo de la planta 16 (la que cubre la labor de tratamiento 56).

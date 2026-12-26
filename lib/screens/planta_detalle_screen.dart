@@ -139,11 +139,13 @@ class _PlantaDetalleScreenState extends State<PlantaDetalleScreen> {
       d.afectaciones,
       hoyEcuador(),
       fechaSiembra: widget.planta.fechaSiembra,
+      fechaInicioRegistro: widget.lote.fechaInicioRegistro,
       incluir: (a) => _filtro.cumple(a.tipo, a.fechaDeteccion),
     );
     final hayPasos = nodos.any((n) => n.registroId != null);
     // La barra cuenta toda la vida de la planta: no se filtra.
-    final vida = resumenDeVida(d.afectaciones, hoyEcuador(), fechaSiembra: widget.planta.fechaSiembra);
+    final vida = resumenDeVida(d.afectaciones, hoyEcuador(),
+        fechaSiembra: widget.planta.fechaSiembra, fechaInicioRegistro: widget.lote.fechaInicioRegistro);
     // Una columna y no un ListView: el ListView construye solo lo que está cerca de la pantalla, y la barra tiene que
     // poder llevar a un capítulo que aún no se ve.
     return SingleChildScrollView(
@@ -324,7 +326,7 @@ class _Tile extends StatelessWidget {
   Widget build(BuildContext context) => Expanded(
         child: Container(
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.border)),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppForma.casilla), border: Border.all(color: AppColors.border)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Icon(icono, size: 18, color: AppColors.primaryLight),
             const SizedBox(height: 6),

@@ -172,7 +172,10 @@ TareaSanidad? laborDeTratamientoPara(List<TareaSanidad> labores, AfectacionEnfer
 /// tratada después sí se reinspecciona.
 List<AfectacionEnfermedad> afectacionesDeTarea(TareaSanidad t, List<AfectacionEnfermedad> delLote) {
   final ids = t.plantas.map((p) => p.id).toSet();
+  // Ronda final: la tarjeta de Labores le pasa las activas de TODOS los lotes. Sin mirar el lote, una labor de todo
+  // el lote contaba las de los demás («16 por tratar» con 3 en su lote). Cada labor cuenta solo su lote y su alcance.
   return delLote
+      .where((a) => a.loteId == t.loteId)
       .where((a) => t.todoElLote || ids.contains(a.plantaId))
       .where((a) => !(a.tareaId == t.id && a.estado == 'ABIERTA' && a.eventos.isEmpty))
       .where((a) => a.activa || a.eventoDeTarea(t.id) != null)

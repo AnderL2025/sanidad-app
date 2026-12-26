@@ -89,6 +89,7 @@ class AfectacionEnfermedad {
   final int tratamientos;
   final String? ultimoResultado;
   final String? fechaUltimoEvento;
+  final String? fechaResolucion; // de la vista: cuándo quedó RESUELTA (null si sigue activa o no llegó el dato)
   final List<EventoAfectacion> eventos; // del más antiguo al más reciente
   final String? idLocal; // id en la cola si la detección aún no llega al servidor
 
@@ -115,6 +116,7 @@ class AfectacionEnfermedad {
     this.tratamientos = 0,
     this.ultimoResultado,
     this.fechaUltimoEvento,
+    this.fechaResolucion,
     this.eventos = const [],
     this.idLocal,
   });
@@ -153,6 +155,7 @@ class AfectacionEnfermedad {
         tratamientos: (j['tratamientos'] as num?)?.toInt() ?? 0,
         ultimoResultado: j['ultimo_resultado'] as String?,
         fechaUltimoEvento: fechaEcuador(j['fecha_ultimo_evento']?.toString()),
+        fechaResolucion: fechaEcuador(j['fecha_resolucion']?.toString()),
         eventos: (j['eventos'] as List<dynamic>? ?? const [])
             .map((e) => EventoAfectacion.fromJson(e as Map<String, dynamic>))
             .toList(),
@@ -182,6 +185,7 @@ class AfectacionEnfermedad {
         'tratamientos': tratamientos,
         'ultimo_resultado': ultimoResultado,
         'fecha_ultimo_evento': fechaUltimoEvento,
+        'fecha_resolucion': fechaResolucion,
         'eventos': eventos.map((e) => e.toJson()).toList(),
       };
 }

@@ -8,7 +8,7 @@ import 'orden_eventos.dart';
 /// MEJ-01: el historial de una planta contaba afectaciones sueltas; no se leía como lo que pasó.
 /// Aquí se arma la historia completa y en orden: cuándo se sembró, cuándo enfermó, con qué se trató,
 /// cuándo se recuperó y cuánto estuvo sana entre una cosa y otra.
-enum TipoNodo { siembra, sana, deteccion, tratamiento, reinspeccion, recuperada, enCurso }
+enum TipoNodo { siembra, inicioRegistro, sana, deteccion, tratamiento, reinspeccion, recuperada, enCurso }
 
 class NodoVida {
   const NodoVida({
@@ -44,12 +44,16 @@ EventoAfectacion? _eventoDeCierre(AfectacionEnfermedad a) {
   return eventosEnOrden(a).where((e) => !e.esTratamiento && (e.resultado == 'CONTROLADA' || e.resultado == 'DESCARTADA')).lastOrNull;
 }
 
-/// Fecha en que una afectación quedó resuelta (null = sigue abierta). Si no se sabe qué reinspección la
-/// cerró, se usa su último evento y, a falta de eso, la detección: una RESUELTA nunca se cuenta como abierta.
+/// Fecha en que una afectación quedó resuelta (null = sigue abierta). Manda la `fecha_resolucion` de la vista del
+/// servidor; sin ella (copia local antigua o sin conexión) se calcula: la reinspección que la cerró, su último evento
+/// y, a falta de eso, la detección. Una RESUELTA nunca se cuenta como abierta.
 DateTime? _cierre(AfectacionEnfermedad a) {
   if (a.estado != 'RESUELTA') return null;
   final inicio = parseFecha(a.fechaDeteccion)!;
-  final f = parseFecha(_eventoDeCierre(a)?.fecha) ?? parseFecha(a.fechaUltimoEvento) ?? inicio;
+  final f = parseFecha(a.fechaResolucion) ??
+      parseFecha(_eventoDeCierre(a)?.fecha) ??
+      parseFecha(a.fechaUltimoEvento) ??
+      inicio;
   return f.isBefore(inicio) ? inicio : f;
 }
 
@@ -79,10 +83,14 @@ List<_Tramo> _unir(List<_Tramo> tramos) {
 ///
 /// [incluir] deja fuera de la vista las que no pasan el filtro del historial, pero los tramos sanos se
 /// calculan siempre con todas: una planta no estuvo «sin afectaciones» solo porque el filtro oculte una plaga.
+///
+/// Ronda final: antes de [fechaInicioRegistro] (la del lote; sin ella, el primer evento de la planta) el sistema no
+/// registraba nada, así que ese tiempo no se cuenta como sano. La línea marca el paso «El sistema empieza a registrar».
 List<NodoVida> construirLineaDeVida(
   List<AfectacionEnfermedad> afectaciones,
   DateTime hoy, {
   String? fechaSiembra,
+  String? fechaInicioRegistro,
   bool Function(AfectacionEnfermedad a)? incluir,
 }) {
   DateTime deteccion(AfectacionEnfermedad a) => parseFecha(a.fechaDeteccion)!;
@@ -90,17 +98,28 @@ List<NodoVida> construirLineaDeVida(
     ..sort((x, y) => deteccion(x).compareTo(deteccion(y)));
   final visibles = incluir == null ? act : act.where(incluir).toList();
   final siembra = parseFecha(fechaSiembra);
-  if (act.isEmpty && siembra == null) return const [];
+  final registro = inicioDeRegistros(act, fechaInicioRegistro);
+  if (act.isEmpty && siembra == null && registro == null) return const [];
 
   final tramos = _unir([for (final a in act) _Tramo(deteccion(a), _cierre(a))]);
   final nodos = <NodoVida>[];
   if (siembra != null) {
     nodos.add(NodoVida(tipo: TipoNodo.siembra, titulo: 'Sembrada', fecha: siembra));
   }
+  final hueco = siembra != null && registro != null && registro.isAfter(siembra);
+  // Sin fecha del lote y sin hueco desde la siembra, el paso caería el mismo día de la primera detección: sobra.
+  if (registro != null && (hueco || parseFecha(fechaInicioRegistro) != null)) {
+    nodos.add(NodoVida(
+      tipo: TipoNodo.inicioRegistro,
+      titulo: 'El sistema empieza a registrar',
+      fecha: registro,
+      detalle: hueco ? 'antes, ${duracionEntre(siembra, registro)} sin registros' : null,
+    ));
+  }
 
-  // Antes de cada tramo afectado se cuenta cuánto llevaba sana: desde la siembra o desde que se
-  // recuperó de lo anterior.
-  DateTime? sanaDesde = siembra;
+  // Antes de cada tramo afectado se cuenta cuánto llevaba sana: desde que el sistema registra (o la siembra) o
+  // desde que se recuperó de lo anterior.
+  DateTime? sanaDesde = registro ?? siembra;
   for (final t in tramos) {
     if (sanaDesde != null && t.inicio.isAfter(sanaDesde)) {
       nodos.add(NodoVida(
@@ -217,18 +236,33 @@ List<NodoVida> _capitulo(AfectacionEnfermedad a, DateTime hoy, {bool conNombre =
   return nodos;
 }
 
+/// Desde cuándo hay registros de la planta: la fecha de inicio de registro del lote o, si el lote no la tiene, el
+/// primer evento de la planta. Nunca después de la primera detección. Null si no hay ni una cosa ni la otra.
+DateTime? inicioDeRegistros(List<AfectacionEnfermedad> afectaciones, String? fechaInicioRegistro) {
+  final lote = parseFecha(fechaInicioRegistro);
+  DateTime? primera;
+  for (final a in afectaciones) {
+    final f = a.estado == 'ANULADA' ? null : parseFecha(a.fechaDeteccion);
+    if (f != null && (primera == null || f.isBefore(primera))) primera = f;
+  }
+  if (lote == null) return primera;
+  return primera != null && primera.isBefore(lote) ? primera : lote;
+}
+
 // ───────────────────────── Barra de vida ─────────────────────────
 
 /// Un tramo de la barra de vida: del día [inicio] (incluido) al día [fin] (excluido).
 class TramoVida {
-  const TramoVida({required this.inicio, required this.fin, required this.estado, this.registroId});
+  const TramoVida({required this.inicio, required this.fin, required this.estado, this.registroId, this.sinRegistros = false});
   final DateTime inicio;
   final DateTime fin;
   final EstadoSanidad estado; // sana, porTratar o enSeguimiento
   final int? registroId; // afectación a cuyo capítulo lleva al tocarlo (null en los tramos sanos)
+  final bool sinRegistros; // antes de que el sistema empezara a registrar: ni sana ni afectada, no se sabe
 
   int get dias => fin.difference(inicio).inDays;
-  bool get afectado => estado != EstadoSanidad.sana;
+  bool get afectado => !sinRegistros && estado != EstadoSanidad.sana;
+  bool get sana => !sinRegistros && estado == EstadoSanidad.sana;
 }
 
 /// Lo que la barra de vida y sus tres cifras necesitan.
@@ -243,9 +277,11 @@ class ResumenVida {
     required this.diasSana,
     required this.masGrave,
     required this.masGraveNombre,
+    this.desdeInicioRegistro = false,
   });
 
-  final DateTime inicio; // siembra, o la primera detección si no se conoce la siembra
+  final DateTime inicio; // siembra; sin ella, el inicio de registros o la primera detección
+  final bool desdeInicioRegistro; // sin siembra, la barra empieza en la fecha de inicio de registro del lote
   final DateTime hoy;
   final bool desdeSiembra;
   final List<TramoVida> tramos; // cubren de [inicio] a [hoy] incluido, sin huecos
@@ -257,6 +293,7 @@ class ResumenVida {
 
   int get diasTotal => tramos.fold(0, (n, t) => n + t.dias);
   int get diasAfectada => tramos.where((t) => t.afectado).fold(0, (n, t) => n + t.dias);
+  int get diasSinRegistros => tramos.where((t) => t.sinRegistros).fold(0, (n, t) => n + t.dias);
 }
 
 DateTime _d(DateTime f) => DateTime.utc(f.year, f.month, f.day);
@@ -267,15 +304,19 @@ const _unDia = Duration(days: 1);
 /// En cada día la barra toma el peor estado de las afectaciones vigentes ese día: «por tratar» desde la detección
 /// hasta su primer tratamiento, «en seguimiento» desde el tratamiento hasta que se cierra, y «sana» si no había
 /// ninguna. Las anuladas no entran. Null si no hay de dónde partir (ni siembra ni detecciones).
-ResumenVida? resumenDeVida(List<AfectacionEnfermedad> afectaciones, DateTime hoy, {String? fechaSiembra}) {
+///
+/// Ronda final: de la siembra a [fechaInicioRegistro] (la del lote; sin ella, el primer evento de la planta) la
+/// barra va en gris, «sin registros»: el sistema no llevaba el historial y no se puede decir que estuviera sana.
+ResumenVida? resumenDeVida(List<AfectacionEnfermedad> afectaciones, DateTime hoy, {String? fechaSiembra, String? fechaInicioRegistro}) {
   final act = afectaciones.where((a) => a.estado != 'ANULADA' && parseFecha(a.fechaDeteccion) != null).toList()
     ..sort((x, y) => parseFecha(x.fechaDeteccion)!.compareTo(parseFecha(y.fechaDeteccion)!));
   final siembra = parseFecha(fechaSiembra);
-  final primera = act.isEmpty ? null : parseFecha(act.first.fechaDeteccion);
-  final origen = siembra == null ? primera : (primera != null && primera.isBefore(siembra) ? primera : siembra);
+  final registro = inicioDeRegistros(act, fechaInicioRegistro);
+  final origen = siembra == null ? registro : (registro != null && registro.isBefore(siembra) ? registro : siembra);
   if (origen == null) return null;
   final inicio = _d(origen);
   final fin = _d(hoy).isBefore(inicio) ? inicio.add(_unDia) : _d(hoy).add(_unDia); // hoy incluido
+  final desdeRegistro = registro == null ? inicio : _d(registro); // antes de este día: sin registros
 
   // Intervalos de cada afectación: [desde, hasta) por tratar y en seguimiento.
   final intervalos = <({DateTime desde, DateTime hasta, EstadoSanidad estado, int id, DateTime deteccion})>[];
@@ -292,7 +333,7 @@ ResumenVida? resumenDeVida(List<AfectacionEnfermedad> afectaciones, DateTime hoy
   }
 
   // Cortes de la barra: cada cambio de algún intervalo, dentro de [inicio, fin].
-  final cortes = <DateTime>{inicio, fin};
+  final cortes = <DateTime>{inicio, fin, if (desdeRegistro.isAfter(inicio) && desdeRegistro.isBefore(fin)) desdeRegistro};
   for (final i in intervalos) {
     for (final f in [i.desde, i.hasta]) {
       if (f.isAfter(inicio) && f.isBefore(fin)) cortes.add(f);
@@ -314,11 +355,13 @@ ResumenVida? resumenDeVida(List<AfectacionEnfermedad> afectaciones, DateTime hoy
         id = i.id;
       }
     }
+    final sinRegistros = vigentes.isEmpty && p.isBefore(desdeRegistro);
     final previo = tramos.lastOrNull;
-    if (previo != null && previo.estado == estado && previo.registroId == id) {
-      tramos[tramos.length - 1] = TramoVida(inicio: previo.inicio, fin: orden[k + 1], estado: estado, registroId: id);
+    if (previo != null && previo.estado == estado && previo.registroId == id && previo.sinRegistros == sinRegistros) {
+      tramos[tramos.length - 1] =
+          TramoVida(inicio: previo.inicio, fin: orden[k + 1], estado: estado, registroId: id, sinRegistros: sinRegistros);
     } else {
-      tramos.add(TramoVida(inicio: p, fin: orden[k + 1], estado: estado, registroId: id));
+      tramos.add(TramoVida(inicio: p, fin: orden[k + 1], estado: estado, registroId: id, sinRegistros: sinRegistros));
     }
   }
 
@@ -339,27 +382,34 @@ ResumenVida? resumenDeVida(List<AfectacionEnfermedad> afectaciones, DateTime hoy
     inicio: inicio,
     hoy: fin.subtract(_unDia),
     desdeSiembra: siembra != null && !_d(siembra).isAfter(inicio),
+    desdeInicioRegistro: siembra == null && parseFecha(fechaInicioRegistro) != null && _d(parseFecha(fechaInicioRegistro)!) == inicio,
     tramos: tramos,
     detecciones: [for (final a in act) (fecha: _d(parseFecha(a.fechaDeteccion)!), registroId: a.registroId)],
     afectaciones: act.length,
-    diasSana: ultimo.afectado ? null : fin.subtract(_unDia).difference(ultimo.inicio).inDays,
+    diasSana: !ultimo.sana ? null : fin.subtract(_unDia).difference(ultimo.inicio).inDays,
     masGrave: masGrave,
     masGraveNombre: nombre,
   );
 }
 
-/// La barra en una frase, para el lector de pantalla: «Vida de la planta: de 24 meses, 20 sana y 4 con
-/// afectaciones. Hoy está sana.» Se cuenta en meses desde 60 días; antes, en días.
+/// La barra en una frase, para el lector de pantalla: «Vida de la planta: de 33 meses, 31 sin registros, 2 con
+/// afectaciones. Hoy sigue afectada.» Se cuenta en meses desde 60 días; antes, en días. Cada parte sale solo si no
+/// es cero, y las partes suman el total.
 String describirVida(ResumenVida r) {
   final total = r.diasTotal;
-  final afectada = r.diasAfectada;
   final enMeses = total >= 60;
+  int aUnidad(int dias) => enMeses ? (dias / 30.44).round() : dias;
   String cant(int n, String uno, String varios) => '$n ${n == 1 ? uno : varios}';
-  final t = enMeses ? (total / 30.44).round() : total;
-  final a = enMeses ? (afectada / 30.44).round().clamp(afectada > 0 ? 1 : 0, t) : afectada;
+  final t = aUnidad(total);
+  final s = aUnidad(r.diasSinRegistros).clamp(r.diasSinRegistros > 0 ? 1 : 0, t);
+  final a = aUnidad(r.diasAfectada).clamp(r.diasAfectada > 0 ? 1 : 0, t - s);
+  final sana = t - s - a;
   final unidad = enMeses ? ('mes', 'meses') : ('día', 'días');
-  final hoy = r.diasSana == null ? 'Hoy sigue afectada.' : 'Hoy está sana.';
-  if (r.afectaciones == 0) return 'Vida de la planta: de ${cant(t, unidad.$1, unidad.$2)}, siempre sana. $hoy';
-  return 'Vida de la planta: de ${cant(t, unidad.$1, unidad.$2)}, ${t - a} sana y $a con afectaciones. $hoy';
+  final ultimo = r.tramos.last;
+  final hoy = ultimo.sinRegistros ? 'Aún no hay registros.' : (ultimo.afectado ? 'Hoy sigue afectada.' : 'Hoy está sana.');
+  final de = 'Vida de la planta: de ${cant(t, unidad.$1, unidad.$2)}';
+  if (r.afectaciones == 0 && s == 0) return '$de, siempre sana. $hoy';
+  final partes = [if (s > 0) '$s sin registros', if (sana > 0) '$sana sana', if (a > 0) '$a con afectaciones'];
+  return '$de, ${partes.join(', ')}. $hoy';
 }
 

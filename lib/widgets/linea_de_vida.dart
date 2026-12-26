@@ -41,6 +41,7 @@ class LineaDeVida extends StatelessWidget {
 /// afectado, ámbar para lo que sigue en seguimiento y verde para lo sano o recuperado.
 ({Color color, Color fondo, IconData icono}) _estilo(TipoNodo t) => switch (t) {
       TipoNodo.siembra => (color: AppColors.primaryLight, fondo: AppColors.primarySoft, icono: Icons.spa_outlined),
+      TipoNodo.inicioRegistro => (color: AppColors.textMuted, fondo: AppColors.surfaceTonal, icono: Icons.event_note_outlined),
       TipoNodo.sana => (color: AppColors.secondaryDark, fondo: AppColors.primarySoft, icono: Icons.verified_outlined),
       TipoNodo.deteccion => (color: AppColors.danger, fondo: AppColors.dangerSoft, icono: Icons.warning_amber_rounded),
       TipoNodo.tratamiento => (color: AppColors.primaryLight, fondo: AppColors.primarySoft, icono: Icons.science_outlined),

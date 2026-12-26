@@ -151,14 +151,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    // Con la letra grande del sistema las dos líneas del título no caben en los 56 de la barra: crece con ellas.
+    final escala = MediaQuery.textScalerOf(context).scale(1);
     return Scaffold(
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: const [
-            Text('ULEAM EL CARMEN', style: TextStyle(fontSize: 12)),
-            Text('Sanidad', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-          ],
+        toolbarHeight: escala > 1 ? kToolbarHeight + (escala - 1) * 40 : kToolbarHeight,
+        // Marca única «AgroGestión · Sanidad»: el logo del inicio de sesión, la plataforma arriba y el módulo abajo.
+        title: Semantics(
+          header: true,
+          label: 'AgroGestión · Sanidad',
+          excludeSemantics: true,
+          child: Row(children: [
+            Container(
+              width: 36,
+              height: 36,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+              child: Image.asset('assets/Logo.png', fit: BoxFit.contain),
+            ),
+            const SizedBox(width: 10),
+            const Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('AgroGestión', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12)),
+                  Text('Sanidad', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                ],
+              ),
+            ),
+          ]),
         ),
         actions: [
           Padding(
@@ -192,7 +214,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         children: [
           Row(
             children: [
-              _chip(Icons.circle, 'Granja ULEAM · El Carmen', AppColors.primarySoft, AppColors.primary),
+              _chip(Icons.circle, 'Granja Experimental El Carmen', AppColors.primarySoft, AppColors.primary),
               const SizedBox(width: 8),
               IndicadorSincronizacion(pendientes: _pendientes, sinConexion: _sinConexion, onTap: _abrirPendientes),
             ],
@@ -213,8 +235,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           const SizedBox(height: 4),
           Text('Sanidad vegetal', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 4),
+          // La granja ya está en el chip de arriba: aquí solo el cultivo.
           Text(
-            'Annona muricata (Guanábana) · Granja experimental El Carmen',
+            'Annona muricata (guanábana)',
             style: TextStyle(color: AppColors.textMuted),
           ),
           const SizedBox(height: 20),
@@ -311,8 +334,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _chip(IconData icon, String label, Color bg, Color fg) {
     return Expanded(
         child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+        constraints: const BoxConstraints(minHeight: 48), // misma altura que el indicador de envío, que se toca
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(24)),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -335,17 +359,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     required String subtitulo,
     required VoidCallback onTap,
   }) {
-    return Material(
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(AppForma.tarjeta), boxShadow: AppForma.sombra),
+      child: Material(
       color: AppColors.primary,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(AppForma.tarjeta),
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppForma.tarjeta),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              Icon(icon, color: Colors.white, size: 28),
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(AppForma.casilla)),
+                child: Icon(icon, color: Colors.white, size: 26),
+              ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -354,7 +385,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     Text(titulo,
                         style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16)),
                     const SizedBox(height: 2),
-                    Text(subtitulo, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    Text(subtitulo, style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
                   ],
                 ),
               ),
@@ -362,6 +393,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -372,35 +404,44 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     required String subtitulo,
     required VoidCallback onTap,
   }) {
-    return Material(
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(AppForma.tarjeta), boxShadow: AppForma.sombra),
+      child: Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(AppForma.tarjeta),
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppForma.tarjeta),
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(AppForma.tarjeta),
             border: Border.all(color: AppColors.border),
           ),
           child: Row(
             children: [
-              Icon(icon, color: AppColors.primary),
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(AppForma.casilla)),
+                child: Icon(icon, color: AppColors.primary),
+              ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text(subtitulo, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                    Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+                    const SizedBox(height: 2),
+                    Text(subtitulo, style: TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right),
+              const Icon(Icons.chevron_right, color: AppColors.textMuted),
             ],
           ),
         ),
+      ),
       ),
     );
   }

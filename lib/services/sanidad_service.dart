@@ -3,6 +3,7 @@ import '../models/lote.dart';
 import '../utils/fecha.dart';
 import '../utils/orden.dart';
 import '../models/planta.dart';
+import '../models/plazos_reinspeccion.dart';
 import '../models/enfermedad.dart';
 import '../models/afectacion_enfermedad.dart';
 import '../models/registro_pendiente.dart';
@@ -244,6 +245,17 @@ class SanidadService {
 
   /// Los pendientes de versiones anteriores guardaban solo el día (YYYY-MM-DD): se envía a mediodía de Ecuador.
   String _instante(String f) => f.contains('T') ? f : DateTime.utc(int.parse(f.substring(0, 4)), int.parse(f.substring(5, 7)), int.parse(f.substring(8, 10)), 17).toIso8601String();
+
+  /// Días de reinspección por severidad (solo lectura). Se guarda en el teléfono como el catálogo, para usarse sin
+  /// conexión. null si nunca se pudo descargar: entonces la reinspección queda «sin plazo definido».
+  Future<PlazosReinspeccion?> plazosReinspeccion() async {
+    try {
+      return PlazosReinspeccion.deRespuesta(await _client.get('/fitosanitario/reinspeccion-dias'));
+    } catch (e) {
+      if (e is SinCopiaLocal) rethrow;
+      return null;
+    }
+  }
 
   /// Afectaciones por tratar o en seguimiento de todos los lotes, con su línea de tiempo.
   Future<List<AfectacionEnfermedad>> afectacionesActivas() async {
