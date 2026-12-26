@@ -3,7 +3,6 @@ import '../models/afectacion_enfermedad.dart';
 import '../models/estado_sanidad.dart';
 import '../models/plazos_reinspeccion.dart';
 import '../models/registro_pendiente.dart';
-import '../models/severidad.dart';
 import '../models/tarea.dart';
 import '../services/cambios.dart';
 import '../services/carga_local_primero.dart';
@@ -12,6 +11,7 @@ import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
 import '../utils/pendientes.dart';
+import '../utils/severidad_hoy.dart';
 import '../utils/planta.dart';
 import '../widgets/error_reintentar.dart';
 import '../widgets/botones_barra.dart';
@@ -275,7 +275,9 @@ class _TarjetaPendiente extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = item.afectacion;
-    final sev = Severidad.deClave(a.severidad);
+    // Acabado: la severidad junto a la detección es la de ese día; si hoy es otra, va debajo («hoy: moderada (…)»).
+    final s = severidadDeRegistro(inicial: a.severidadInicial, actual: a.severidad, eventos: a.eventos, estado: a.estado);
+    final sev = s.alDetectar;
     final tratar = item.tipo == TipoPendiente.porTratar;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -287,6 +289,7 @@ class _TarjetaPendiente extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text('${a.enfermedad ?? a.tipo.titulo}${sev == null ? '' : ' · Severidad ${sev.etiqueta.toLowerCase()}'}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+          if (s.notaHoy != null) Text(s.notaHoy!, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
           // MEJ-05: antes decía «Fecha sugerida: 21 dic» y no se entendía si tocaba ya o no. Ahora lo
           // primero que se lee es cuánto se ha pasado, y la fecha queda como dato de apoyo.
           Text(

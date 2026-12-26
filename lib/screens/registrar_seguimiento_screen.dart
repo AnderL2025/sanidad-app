@@ -9,6 +9,7 @@ import '../services/cambios.dart';
 import '../services/sanidad_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
+import '../utils/severidad_hoy.dart';
 import '../widgets/campo_fecha.dart';
 import '../widgets/dialogo_eliminar.dart';
 import '../widgets/seccion_fotos.dart';
@@ -118,7 +119,9 @@ class _RegistrarSeguimientoScreenState extends State<RegistrarSeguimientoScreen>
 
   @override
   Widget build(BuildContext context) {
-    final actual = Severidad.deClave(_a.severidad);
+    // Acabado: junto a «Detectada el …» va la severidad de ese día; si hoy es otra, se dice debajo.
+    final s = severidadDeRegistro(inicial: _a.severidadInicial, actual: _a.severidad, eventos: _a.eventos, estado: _a.estado);
+    final alDetectar = s.alDetectar;
     return Scaffold(
       appBar: AppBar(title: const Text('Reinspección')),
       body: SingleChildScrollView(
@@ -131,9 +134,10 @@ class _RegistrarSeguimientoScreenState extends State<RegistrarSeguimientoScreen>
               Text(_a.enfermedad ?? _a.tipo.titulo, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primary)),
               Text(
                 '${etiquetaPlanta(_a.codigoPlanta)} · Detectada el ${fechaCorta(_a.fechaDeteccion)}'
-                '${actual == null ? '' : ' · Severidad ${actual.etiqueta.toLowerCase()}'}',
+                '${alDetectar == null ? '' : ' · Severidad ${alDetectar.etiqueta.toLowerCase()}'}',
                 style: const TextStyle(fontSize: 12.5, color: AppColors.primary),
               ),
+              if (s.notaHoy != null) Text(s.notaHoy!, style: const TextStyle(fontSize: 11.5, color: AppColors.primary)),
             ]),
           ),
           _titulo('Resultado *'),

@@ -117,6 +117,17 @@ String duracionEntre(DateTime desde, DateTime hasta) {
   return partes.isEmpty ? enDias(dias) : partes.join(' ');
 }
 
+/// Desde cuándo sigue algo, en palabras: «desde hoy», «desde ayer», «desde hace 3 días».
+/// Acabado: antes decía «desde hace el mismo día» cuando la afectación se abrió hoy.
+String desdeHace(DateTime desde, DateTime hoy) {
+  final a = DateTime.utc(desde.year, desde.month, desde.day);
+  final b = DateTime.utc(hoy.year, hoy.month, hoy.day);
+  final dias = b.difference(a).inDays;
+  if (dias <= 0) return 'desde hoy';
+  if (dias == 1) return 'desde ayer';
+  return 'desde hace ${duracionEntre(desde, hoy)}';
+}
+
 /// Días enteros desde la fecha hasta hoy (0 si es hoy o futura).
 int diasDesde(String? iso) {
   final f = parseFecha(iso);

@@ -216,16 +216,16 @@ void main() {
     expect((s.peticiones.last['historial'] as List).last['sugerencias'], ops);
   });
 
-  testWidgets('sugerencias largas: saltan de línea (máximo 2) en vez de cortarse y se pueden tocar', (t) async {
+  testWidgets('sugerencias largas: saltan de línea en vez de cortarse y se pueden tocar', (t) async {
     final s = await abrir(t);
     const larga = '¿Existe riesgo de enfermedades en el Lote 1 (T001-L1) durante esta semana?';
     s.responder = (c) => _json(respuesta('Hola', sugerencias: [larga]));
     await escribir(t, 'hola');
     await t.pumpAndSettle();
     final texto = t.widget<Text>(find.text(larga));
-    expect(texto.maxLines, 2);
+    expect(texto.maxLines, isNull, reason: 'acabado: crece a las líneas que hagan falta');
     expect(texto.softWrap, isTrue);
-    expect(t.getSize(find.ancestor(of: find.text(larga), matching: find.byType(ActionChip))).width,
+    expect(t.getSize(find.ancestor(of: find.text(larga), matching: find.byType(InkWell)).first).width,
         lessThanOrEqualTo(t.view.physicalSize.width / t.view.devicePixelRatio));
     await t.tap(find.text(larga));
     await t.pumpAndSettle();

@@ -22,21 +22,105 @@ class LineaDeVida extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (nodos.isEmpty) return const SizedBox.shrink();
+    // Acabado: la cronología lleva solo eventos; lo que sigue abierto va aparte, sin la línea que lo una a ella.
+    final eventos = nodos.where((n) => n.tipo != TipoNodo.enCurso).toList();
+    final abiertos = pendientesDeHoy(nodos);
+    VoidCallback? tocar(NodoVida n) =>
+        onTocarAfectacion == null || n.registroId == null ? null : () => onTocarAfectacion!(n.registroId!);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var i = 0; i < nodos.length; i++)
-          _Nodo(
-            key: nodos[i].clave == null ? null : claveDe?.call(nodos[i].clave!),
-            nodo: nodos[i],
-            resaltado: resaltado != null && nodos[i].clave == resaltado,
-            primero: i == 0,
-            ultimo: i == nodos.length - 1,
-            onTocar: onTocarAfectacion == null || nodos[i].registroId == null
-                ? null
-                : () => onTocarAfectacion!(nodos[i].registroId!),
+        if (eventos.isNotEmpty)
+          Semantics(
+            container: true,
+            explicitChildNodes: true,
+            label: 'Cronología: ${eventos.length} ${eventos.length == 1 ? 'paso' : 'pasos'}, del más antiguo al más reciente',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < eventos.length; i++)
+                  _Nodo(
+                    key: eventos[i].clave == null ? null : claveDe?.call(eventos[i].clave!),
+                    nodo: eventos[i],
+                    resaltado: resaltado != null && eventos[i].clave == resaltado,
+                    primero: i == 0,
+                    ultimo: i == eventos.length - 1,
+                    onTocar: tocar(eventos[i]),
+                  ),
+              ],
+            ),
+          ),
+        if (abiertos.isNotEmpty)
+          Semantics(
+            container: true,
+            explicitChildNodes: true,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 18),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Semantics(
+                  header: true,
+                  child: const Text('Qué queda pendiente hoy', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.primary)),
+                ),
+                const SizedBox(height: 2),
+                const Text('Lo más atrasado primero.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                const SizedBox(height: 8),
+                for (final n in abiertos) Padding(padding: const EdgeInsets.only(bottom: 8), child: _FilaPendiente(nodo: n, onTocar: tocar(n))),
+              ]),
+            ),
           ),
       ],
+    );
+  }
+}
+
+/// Una afectación que sigue abierta hoy: una fila con borde, no un paso de la cronología (sin bolita ni hilo).
+class _FilaPendiente extends StatelessWidget {
+  const _FilaPendiente({required this.nodo, this.onTocar});
+  final NodoVida nodo;
+  final VoidCallback? onTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = _estilo(nodo.tipo);
+    final sev = Severidad.deClave(nodo.severidad);
+    final fecha = nodo.fecha == null ? null : 'último evento el ${fechaCortaDt(nodo.fecha!)}';
+    final enVoz = [nodo.titulo, if (sev != null) 'severidad ${sev.etiqueta.toLowerCase()}', ?nodo.detalle, ?fecha].join('. ');
+    final cuerpo = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+        child: Row(children: [
+          Icon(e.icono, size: 20, color: e.color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(nodo.titulo, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: e.color)),
+              if (nodo.detalle != null) Text(nodo.detalle!, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+              if (fecha != null) Text(fecha, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+            ]),
+          ),
+          if (sev != null) ...[
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999)),
+              child: Text(sev.etiqueta, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: e.color)),
+            ),
+          ],
+          if (onTocar != null) Icon(Icons.chevron_right, size: 20, color: e.color),
+        ]),
+      ),
+    );
+    return Semantics(
+      label: enVoz,
+      button: onTocar != null,
+      excludeSemantics: true,
+      child: Material(
+        color: e.fondo,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppForma.casilla), side: BorderSide(color: e.color.withValues(alpha: 0.35))),
+        clipBehavior: Clip.antiAlias,
+        child: onTocar == null ? cuerpo : InkWell(onTap: onTocar, child: cuerpo),
+      ),
     );
   }
 }

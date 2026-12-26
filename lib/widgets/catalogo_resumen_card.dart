@@ -42,27 +42,60 @@ class _CatalogoResumenCardState extends State<CatalogoResumenCard> {
 
   /// Una cifra: el valor grande arriba y lo que es debajo, con su ícono. Ronda final: antes el ícono iba primero y
   /// el número quedaba en medio, sin jerarquía.
-  Widget _stat(IconData icono, String valor, String etiqueta) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(AppForma.casilla)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(valor, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, height: 1.1)),
-          const SizedBox(height: 4),
-          // FittedBox: «Tratamientos» cabe en un tercio del ancho aunque la letra del sistema sea grande.
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(icono, color: Colors.white70, size: 13),
-              const SizedBox(width: 4),
-              Text(etiqueta, style: const TextStyle(color: Colors.white70, fontSize: 11)),
-            ]),
-          ),
+  ///
+  /// Acabado: cada etiqueta se achicaba por su cuenta para caber (FittedBox), así que «Plagas» se veía más grande que
+  /// «Tratamientos» y los cuadros no parecían iguales. Ahora los tres miden lo mismo (mismo ancho y misma altura) y
+  /// las tres etiquetas usan el mismo tamaño: el que deja caber a la más larga.
+  Widget _stat(IconData icono, String valor, String etiqueta, TextScaler escalaEtiqueta) {
+    return Container(
+      padding: const EdgeInsets.all(_relleno),
+      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(AppForma.casilla)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(valor, maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, height: 1.1)),
+        ),
+        const SizedBox(height: 4),
+        Row(children: [
+          Icon(icono, color: Colors.white70, size: _icono),
+          const SizedBox(width: 4),
+          Flexible(child: Text(etiqueta, maxLines: 1, softWrap: false, textScaler: escalaEtiqueta, style: _estiloEtiqueta)),
         ]),
-      ),
+      ]),
     );
+  }
+
+  static const _relleno = 10.0;
+  static const _icono = 13.0;
+  static const _estiloEtiqueta = TextStyle(color: Colors.white70, fontSize: 11);
+
+  /// Los tres cuadros, del mismo ancho y la misma altura, con un solo tamaño de etiqueta para los tres.
+  Widget _cifras(BuildContext context, List<(IconData, String, String)> cifras) {
+    final escala = MediaQuery.textScalerOf(context);
+    final estilo = DefaultTextStyle.of(context).style.merge(_estiloEtiqueta);
+    return LayoutBuilder(builder: (context, c) {
+      final libre = (c.maxWidth - 16) / 3 - 2 * _relleno - _icono - 4;
+      var mayor = 0.0;
+      for (final (_, _, etiqueta) in cifras) {
+        final t = TextPainter(text: TextSpan(text: etiqueta, style: estilo), textScaler: escala, textDirection: TextDirection.ltr)..layout();
+        if (t.width > mayor) mayor = t.width;
+        t.dispose();
+      }
+      // Con un 4 % de holgura: la medida del TextPainter y la del texto ya puesto difieren en fracciones de píxel.
+      final cabe = libre * 0.96;
+      final factor = mayor <= cabe || mayor == 0 ? 1.0 : cabe / mayor;
+      final tam = estilo.fontSize ?? 11;
+      final escalaEtiqueta = factor == 1 ? escala : TextScaler.linear(escala.scale(tam) / tam * factor);
+      return IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (var i = 0; i < cifras.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(child: _stat(cifras[i].$1, cifras[i].$2, cifras[i].$3, escalaEtiqueta)),
+          ],
+        ]),
+      );
+    });
   }
 
   @override
@@ -106,12 +139,10 @@ class _CatalogoResumenCardState extends State<CatalogoResumenCard> {
             const Text('Base de conocimientos fitosanitarios',
                 style: TextStyle(color: Colors.white70, fontSize: 12.5)),
             const SizedBox(height: 14),
-            Row(children: [
-              _stat(Icons.coronavirus_outlined, n(c?.enfermedades), 'Enfermedades'),
-              const SizedBox(width: 8),
-              _stat(Icons.bug_report_outlined, n(c?.plagas), 'Plagas'),
-              const SizedBox(width: 8),
-              _stat(Icons.medication_outlined, n(c?.tratamientos), 'Tratamientos'),
+            _cifras(context, [
+              (Icons.coronavirus_outlined, n(c?.enfermedades), 'Enfermedades'),
+              (Icons.bug_report_outlined, n(c?.plagas), 'Plagas'),
+              (Icons.medication_outlined, n(c?.tratamientos), 'Tratamientos'),
             ]),
             const SizedBox(height: 14),
             OutlinedButton.icon(

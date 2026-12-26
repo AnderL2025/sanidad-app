@@ -7,6 +7,7 @@ import '../models/severidad.dart';
 import '../models/tipo_afectacion.dart';
 import '../theme/app_theme.dart';
 import '../utils/fecha.dart';
+import '../utils/severidad_hoy.dart';
 import 'linea_eventos.dart';
 import '../screens/fotos_evento_screen.dart';
 import 'nivel_badge.dart';
@@ -28,6 +29,7 @@ class ItemHistorial {
     this.tipo = TipoAfectacion.enfermedad,
     this.estado = 'REGISTRADO',
     this.severidad,
+    this.severidadInicial,
     this.estadoAfectacion,
     this.tratamientos = 0,
     this.afectacionId,
@@ -50,6 +52,7 @@ class ItemHistorial {
   final TipoAfectacion tipo; // enfermedad o plaga (el campo `enfermedad` lleva el nombre de la ficha)
   final String estado; // REGISTRADO | VALIDADO
   final String? severidad; // LEVE | MODERADA | SEVERA (la actual)
+  final String? severidadInicial; // la que tuvo al detectarse
   final String? estadoAfectacion; // ABIERTA | EN_SEGUIMIENTO | RESUELTA (lo calcula el servidor)
   final int tratamientos;
   final int? afectacionId;
@@ -75,6 +78,7 @@ class ItemHistorial {
         registradoPor: a.registradoPor,
         estado: a.estadoRegistro,
         severidad: a.severidad,
+        severidadInicial: a.severidadInicial,
         estadoAfectacion: a.estado,
         tratamientos: a.tratamientos,
         afectacionId: a.registroId,
@@ -171,6 +175,12 @@ class TarjetaRegistro extends StatelessWidget {
                     if (!i.pendiente && i.estadoAfectacion != null) _estadoAfectacion(),
                   ],
                 ),
+                // Junto a la fecha de detección va la severidad de ese día; si hoy es otra, se dice aparte.
+                if (_sev.notaHoy != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(_sev.notaHoy!, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+                  ),
                 if (i.observacion != null && i.observacion!.trim().isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Container(
@@ -231,8 +241,15 @@ class TarjetaRegistro extends StatelessWidget {
     );
   }
 
+  ({Severidad? alDetectar, String? notaHoy}) get _sev => severidadDeRegistro(
+        inicial: item.severidadInicial,
+        actual: item.severidad,
+        eventos: item.eventos,
+        estado: item.estadoAfectacion,
+      );
+
   Widget _severidad() {
-    final sev = Severidad.deClave(item.severidad);
+    final sev = _sev.alDetectar;
     final (fg, bg) = switch (sev) {
       Severidad.severa => (AppColors.danger, AppColors.dangerSoft),
       Severidad.moderada => (const Color(0xFF92400E), const Color(0xFFFEF3C7)),

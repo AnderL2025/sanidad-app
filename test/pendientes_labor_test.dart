@@ -718,6 +718,39 @@ void main() {
     }
   });
 
+  group('Acabado 2 · 4: los tres cuadros del catálogo', () {
+    for (final escala in [1.0, 2.0]) {
+      testWidgets('miden exactamente lo mismo, con el número arriba y la etiqueta debajo (letra al ${(escala * 100).round()} %)', (t) async {
+        t.platformDispatcher.textScaleFactorTestValue = escala;
+        addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+        await abrir(t, Servidor(), const HomeScreen());
+        expect(t.takeException(), isNull);
+        final etiquetas = ['Enfermedades', 'Plagas', 'Tratamientos'].map(find.text).toList();
+        Finder cuadro(Finder f) => find.ancestor(of: f, matching: find.byType(Container)).first;
+        final rects = [for (final e in etiquetas) t.getRect(cuadro(e))];
+        for (final r in rects.skip(1)) {
+          expect(r.width, moreOrLessEquals(rects.first.width, epsilon: 0.01), reason: 'mismo ancho');
+          expect(r.height, moreOrLessEquals(rects.first.height, epsilon: 0.01), reason: 'misma altura');
+          expect(r.top, moreOrLessEquals(rects.first.top, epsilon: 0.01), reason: 'alineados');
+        }
+        // Las tres etiquetas con el mismo tamaño de letra, enteras y dentro de su cuadro.
+        final tamanos = <double>{};
+        for (var i = 0; i < 3; i++) {
+          final p = t.renderObject<RenderParagraph>(find.descendant(of: etiquetas[i], matching: find.byType(RichText)));
+          expect(p.didExceedMaxLines, isFalse);
+          expect(p.size.width, greaterThanOrEqualTo(p.getMaxIntrinsicWidth(double.infinity) - 0.5), reason: 'la etiqueta no se corta');
+          tamanos.add(p.textScaler.scale(11));
+          final r = t.getRect(etiquetas[i]);
+          expect(r.right, lessThanOrEqualTo(rects[i].right + 0.01));
+          // El número va arriba de la etiqueta.
+          final numero = find.descendant(of: cuadro(etiquetas[i]), matching: find.byWidgetPredicate((w) => w is Text && w.style?.fontSize == 22));
+          expect(t.getRect(numero).bottom, lessThanOrEqualTo(r.top + 0.01));
+        }
+        expect(tamanos, hasLength(1), reason: 'mismo tamaño de letra en las tres');
+      });
+    }
+  });
+
 }
 
 /// Labor de inspección solo de la planta 16 (la que cubre la labor de tratamiento 56).

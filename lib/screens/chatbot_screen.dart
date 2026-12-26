@@ -661,13 +661,36 @@ class _Escribiendo extends StatelessWidget {
   );
 }
 
-/// Botón de sugerencia: el texto salta de línea (máximo 2) en vez de cortarse con "…" a la primera línea.
+/// Botón de sugerencia. Acabado: era un ActionChip y recortaba el texto («¿Qué productos hay registrados para
+/// Cochinilla |»); ahora es un botón propio que crece a las líneas que hagan falta, con el texto completo y una zona
+/// tocable de al menos 48 dp.
 Widget chipSugerencia(String texto, {required double maxAncho, VoidCallback? onPressed, double fontSize = 12}) {
+  final forma = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: AppColors.border));
   return ConstrainedBox(
-    constraints: BoxConstraints(maxWidth: maxAncho),
-    child: ActionChip(
-      label: Text(texto, maxLines: 2, softWrap: true, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: fontSize)),
-      onPressed: onPressed,
+    constraints: BoxConstraints(maxWidth: maxAncho, minHeight: kMinInteractiveDimension, minWidth: kMinInteractiveDimension),
+    child: Material(
+      color: AppColors.surfaceTonal,
+      shape: forma,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: kMinInteractiveDimension - 16),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                texto,
+                softWrap: true,
+                style: TextStyle(fontSize: fontSize, color: onPressed == null ? AppColors.textMuted : AppColors.primary),
+              ),
+            ),
+          ),
+        ),
+      ),
     ),
   );
 }

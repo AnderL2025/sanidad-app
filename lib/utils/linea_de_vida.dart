@@ -142,16 +142,22 @@ List<NodoVida> construirLineaDeVida(
     nodos.addAll(_tramoAfectado(delTramo, hoy));
     sanaDesde = t.fin;
   }
-
-  if (sanaDesde != null && hoy.isAfter(sanaDesde)) {
-    nodos.add(NodoVida(
-      tipo: TipoNodo.sana,
-      titulo: 'Sana',
-      fecha: sanaDesde,
-      detalle: 'desde hace ${duracionEntre(sanaDesde, hoy)}',
-    ));
-  }
+  // Acabado: la cronología termina en el último evento real. Ya no cierra con «Sana · desde hace…» (un estado, no un
+  // evento; lo dice la cifra «Lleva sana» de la barra), y lo que sigue abierto (los nodos enCurso) lo muestra la
+  // pantalla en un bloque aparte, «Qué queda pendiente hoy».
   return nodos;
+}
+
+/// Los nodos que no son eventos sino lo que sigue abierto hoy («Sigue por tratar», «Sigue en seguimiento»), lo más
+/// atrasado primero (el que lleva más tiempo sin un evento). Van fuera de la cronología.
+List<NodoVida> pendientesDeHoy(List<NodoVida> nodos) {
+  final abiertos = nodos.where((n) => n.tipo == TipoNodo.enCurso).toList();
+  final posicion = {for (var i = 0; i < abiertos.length; i++) abiertos[i]: i};
+  abiertos.sort((x, y) {
+    final c = (x.fecha ?? DateTime(9999)).compareTo(y.fecha ?? DateTime(9999));
+    return c != 0 ? c : posicion[x]!.compareTo(posicion[y]!);
+  });
+  return abiertos;
 }
 
 /// Los pasos de un tramo afectado, en orden de fecha aunque haya varias afectaciones a la vez.
@@ -231,7 +237,7 @@ List<NodoVida> _capitulo(AfectacionEnfermedad a, DateTime hoy, {bool conNombre =
       tipo: TipoNodo.recuperada,
       titulo: falsa ? 'Descartada: no era $nombre' : 'Recuperada de $nombre',
       fecha: cierre,
-      detalle: falsa ? null : 'duró ${duracionEntre(parseFecha(a.fechaDeteccion)!, cierre)}',
+      detalle: falsa ? null : _duro(parseFecha(a.fechaDeteccion)!, cierre),
       registroId: a.registroId,
       clave: 'r${a.registroId}',
     ));
@@ -241,12 +247,19 @@ List<NodoVida> _capitulo(AfectacionEnfermedad a, DateTime hoy, {bool conNombre =
       tipo: TipoNodo.enCurso,
       titulo: a.porTratar ? 'Sigue por tratar' : 'Sigue en seguimiento',
       fecha: desde,
-      detalle: conQue(desde == null ? null : 'desde hace ${duracionEntre(desde, hoy)}'),
+      // Fuera de la cronología, la fila tiene que decir siempre de qué afectación es.
+      detalle: [nombre, if (desde != null) desdeHace(desde, hoy)].join(' · '),
       registroId: a.registroId,
       severidad: a.severidad,
     ));
   }
   return nodos;
+}
+
+/// «duró 12 días»; si se resolvió el día en que se detectó, «se resolvió el mismo día» (no «duró el mismo día»).
+String _duro(DateTime desde, DateTime hasta) {
+  final d = duracionEntre(desde, hasta);
+  return d == 'el mismo día' ? 'se resolvió el mismo día' : 'duró $d';
 }
 
 /// Desde cuándo hay registros de la planta: la fecha de inicio de registro del lote o, si el lote no la tiene, el

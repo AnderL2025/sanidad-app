@@ -100,14 +100,14 @@ void main() {
     expect(construirLineaDeVida([a], hoy), isEmpty);
   });
 
-  test('si la última se resolvió, cierra diciendo cuánto lleva sana', () {
+  test('acabado: si la última se resolvió, la cronología termina en la recuperación (el último evento real)', () {
     final a = afectacion(id: 1, deteccion: '2026-11-01', estado: 'RESUELTA', eventos: [
       tratamiento('2026-11-02'),
       seguimiento('2026-11-21', 'CONTROLADA'),
     ]);
     final n = construirLineaDeVida([a], hoy);
-    expect(n.last.tipo, TipoNodo.sana);
-    expect(n.last.detalle, 'desde hace 30 días');
+    expect(n.last.tipo, TipoNodo.recuperada, reason: 'ya no cierra con «Sana · desde hace…», que es un estado');
+    expect(n.where((x) => x.tipo == TipoNodo.enCurso), isEmpty);
   });
 
   group('solapamientos', () {
@@ -152,8 +152,9 @@ void main() {
       final corta = afectacion(id: 2, deteccion: '2026-10-10', estado: 'RESUELTA', eventos: [seguimiento('2026-10-15', 'CONTROLADA')]);
       final n = construirLineaDeVida([larga, corta], hoy);
       final sanas = n.where((x) => x.tipo == TipoNodo.sana).toList();
-      expect(sanas, hasLength(1), reason: 'solo el tramo final, desde el 30 nov');
-      expect(sanas.single.fecha, DateTime(2026, 11, 30));
+      expect(sanas, isEmpty, reason: 'ni entre las dos ni al final (la cronología termina en el último evento)');
+      expect(n.last.tipo, TipoNodo.recuperada);
+      expect(n.last.fecha, DateTime(2026, 11, 30));
     });
 
     test('el filtro oculta afectaciones pero no inventa tramos sanos', () {
@@ -171,12 +172,10 @@ void main() {
         TipoNodo.sana, // del 1 sep al 14 oct
         TipoNodo.deteccion,
         TipoNodo.reinspeccion,
-        TipoNodo.recuperada,
-        TipoNodo.sana, // desde el 30 nov, no desde el 10
+        TipoNodo.recuperada, // y ningún «sano» del 10 al 30 nov ni después
       ]);
       expect(n[1].detalle, isNull);
       expect(n[2].detalle, 'durante 1 mes 13 días');
-      expect(n.last.fecha, DateTime(2026, 11, 30));
       expect(n.where((x) => x.registroId == 1), isEmpty);
     });
   });
@@ -219,7 +218,7 @@ void main() {
       final valida = afectacion(id: 1, deteccion: '2026-11-01', estado: 'RESUELTA', eventos: [seguimiento('2026-11-05', 'CONTROLADA')]);
       final n = construirLineaDeVida([anulada, valida], hoy);
       expect(n.where((x) => x.registroId == 9), isEmpty);
-      expect(n.last.tipo, TipoNodo.sana);
+      expect(n.last.tipo, TipoNodo.recuperada);
       expect(n.last.fecha, DateTime(2026, 11, 5));
     });
   });
